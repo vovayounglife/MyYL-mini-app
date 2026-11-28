@@ -8,6 +8,7 @@
  *     створює папки регіонів/ерій і таблиці команд, відкриває й забирає доступи за ролями.
  *
  *   • щогодини читає таблиці one-to-one з папок ерій і оновлює їх у робочому просторі MyYL.
+ *   • усе, що видаляють у MyYL, дописує в таблицю «🗑 Архів видалень MyYL» — окремий аркуш на розділ.
  *
  *  Вставляється ЗАМІСТЬ старого Code.gs у тій самій таблиці «⚙️ Система».
  */
@@ -213,6 +214,8 @@ function syncNow() {
     try { driveMapPush_(); } catch (e) { console.warn('карта Диску: ' + e); }
     // раз на годину — таблиці one-to-one для робочого простору (якщо лишився час)
     try { otoMaybe_(started); } catch (e) { console.warn('one-to-one: ' + e); }
+    // архів видалень — у таблицю «🗑 Архів видалень», окремий аркуш на кожен розділ
+    try { trashSync_(); } catch (e) { console.warn('архів видалень: ' + e); }
   } finally {
     lock.releaseLock();
   }
@@ -562,6 +565,46 @@ function otoGroup_(t) {
 function otoClean_(t) { return String(t || '').replace(/\.xlsx\s*$/i, '').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, ''); }
 
 // ═════════════════════════════ ПОМІЧНИКИ ═════════════════════════════
+
+// ═════════════════════════════ АРХІВ ВИДАЛЕНЬ ═════════════════════════════
+// Усе, що видаляють у MyYL (знані, ролі, звіти, задачі, ідеї…), дописується сюди рядками — за розділами.
+const TRASH_HEAD = ['Коли', 'Хто видалив', 'Що', 'Деталі', 'Команда', 'Дані'];
+function trashSS_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('TRASH_SS');
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) { /* таблицю видалили — створимо знову */ } }
+  const ss = SpreadsheetApp.create('🗑 Архів видалень MyYL');
+  DriveApp.getFileById(ss.getId()).moveTo(rootFolder_());
+  props.setProperty('TRASH_SS', ss.getId());
+  return ss;
+}
+function trashSync_() {
+  const props = PropertiesService.getScriptProperties();
+  let seq = Number(props.getProperty('TRASH_SEQ') || 0);
+  for (let round = 0; round < 5; round++) {
+    const res = call_('trash', { seq: seq });
+    if (!res.ok) throw new Error(res.message || res.error);
+    if (!res.rows.length) break;
+    const lab = {};
+    (res.cats || []).forEach(function (c) { lab[c[0]] = c[1]; });
+    const ss = trashSS_(), by = {};
+    res.rows.forEach(function (r) { (by[r.cat] = by[r.cat] || []).push(r); });
+    Object.keys(by).forEach(function (cat) {
+      const name = lab[cat] || cat;
+      let sh = ss.getSheetByName(name);
+      if (!sh) { sh = ss.insertSheet(name); sh.getRange(1, 1, 1, TRASH_HEAD.length).setValues([TRASH_HEAD]).setFontWeight('bold'); sh.setFrozenRows(1); sh.setColumnWidth(3, 280); sh.setColumnWidth(6, 420); }
+      const rows = by[cat].map(function (r) {
+        return [Utilities.formatDate(new Date(r.at), TZ, 'dd.MM.yyyy HH:mm'), r.by_name || '', r.title || '', r.info || '', r.team || '', String(r.data || '').slice(0, 45000)];
+      });
+      sh.getRange(sh.getLastRow() + 1, 1, rows.length, TRASH_HEAD.length).setValues(rows);
+    });
+    const first = ss.getSheetByName('Sheet1') || ss.getSheetByName('Аркуш1');
+    if (first && ss.getSheets().length > 1) ss.deleteSheet(first);
+    seq = res.rows[res.rows.length - 1].seq;
+    props.setProperty('TRASH_SEQ', String(seq));
+    if (res.rows.length < 500) break;
+  }
+}
 
 function call_(action, body) {
   const p = PropertiesService.getScriptProperties();

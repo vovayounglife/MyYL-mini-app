@@ -116,3 +116,8 @@ INSERT OR IGNORE INTO ws (id, name, region, created) VALUES ('west', 'Young Life
 
 -- 032: фото профілю
 CREATE TABLE IF NOT EXISTS photos (tg_id TEXT PRIMARY KEY, k TEXT, mime TEXT, data TEXT, updated TEXT);
+CREATE TABLE IF NOT EXISTS trash (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, cat TEXT, title TEXT, info TEXT, data TEXT, team_id TEXT, unit TEXT,
+  by_id TEXT, by_name TEXT, at TEXT
+);
+CREATE INDEX IF NOT EXISTS trash_cat ON trash (cat, seq);

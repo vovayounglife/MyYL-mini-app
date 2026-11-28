@@ -737,3 +737,6 @@ html.dark .wth { background: color-mix(in srgb, var(--dc) 30%, transparent); col
 .bank-ck { flex: none; width: 26px; height: 26px; margin-top: 2px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--card); color: #fff; font-weight: 800; font-size: 15px; line-height: 1; }
 .bank-ck.on { background: var(--accent); border-color: var(--accent); }
 .bank-del { position: sticky; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 20; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px; background: var(--card); box-shadow: 0 10px 30px -10px rgba(0,0,0,.35); }
+.li.dim { opacity: .45; }
+.tr-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 10px; background: var(--soft); font-size: 12.5px; }
+.tr-row i { font-style: normal; color: var(--muted); font-size: 11px; margin-right: 4px; }

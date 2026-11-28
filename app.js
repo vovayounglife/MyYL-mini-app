@@ -318,7 +318,7 @@
     if (screen === 'add') { if (o.type) { S.addKnown = false; S.addFin = false; } S.fx.data = null; initAdd(o.type, o.teamId); }
     if (screen === 'stats') { if (o.scope) setPick('stats', o.scope); ensurePick('stats'); if (o.cat) S.stats.cat = o.cat; if (S.stats.cat === 'my') loadMyStats(); else loadStats(); }
     if (screen === 'known') { S.known.detail = null; S.known.edit = null; S.known.bulk = null; if (S.known.mode === 'browse') ensurePick('known', ownTeamKeys('known')); loadKnown(); }
-    if (screen === 'team') { S.team.open = null; ensurePick('team', ownTeamKeys('team')); loadTeam(); }
+    if (screen === 'team') { S.team.open = null; S.team.sel = null; ensurePick('team', ownTeamKeys('team')); loadTeam(); }
     if (screen === 'finance') { ensurePick('finance', ownTeamKeys('finance')); loadFin(); }
     if (screen === 'requests') loadReqs();
     if (screen === 'perms') loadPerms();
@@ -326,6 +326,7 @@
     if (screen === 'mystats') loadMyStats();
     if (screen === 'ach') loadAch();
     if (screen === 'bugs') loadBugs();
+    if (screen === 'trash') { S.trashV = S.trashV || { cat: '' }; loadTrash(); }
     if (screen === 'clubIdeas' && !S.club.data) loadClub();
     if (screen === 'club') { S.club.pick = null; if (!S.club.dirty || !S.club.data) loadClub(); }
     if (screen === 'bank') { S.bank.pick = null; loadBank(); }
@@ -1818,6 +1819,36 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       <button type="button" class="btn" data-a="bugSend"${B.busy ? ' disabled' : ''}>${icon('send', 18)} Надіслати</button></div>`;
   };
   async function loadBugs() { try { S.bugsD = await api('bugs'); } catch (e) { toast(e.message, 'error'); } if (S.screen === 'bugs') render(); }
+  // ───────────── АРХІВ ВИДАЛЕНЬ (лише власник) ─────────────
+  async function loadTrash(more) {
+    const T = S.trashV = S.trashV || { cat: '' };
+    try {
+      const last = more && T.data && T.data.rows.length ? T.data.rows[T.data.rows.length - 1].seq : 0;
+      const d = await api('trashList', { cat: T.cat, before: last });
+      if (more && T.data) { T.data.rows = T.data.rows.concat(d.rows); T.data.more = d.more; } else T.data = d;
+    } catch (e) { toast(e.message, 'error'); }
+    if (S.screen === 'trash') { const y = window.scrollY; render(); if (more) window.scrollTo(0, y); }
+  }
+  function trashData(js) {
+    let o; try { o = JSON.parse(js); } catch (e) { return ''; }
+    const L = Array.isArray(o) ? o : [o];
+    const skip = /^(id|seq|pid|authorId|author_id|tgId|tg_id|unitId|unit_id|teamId|team_id|areaId|regionId|area_id|region_id|rank|level|key)$/;
+    return L.slice(0, 200).map((x) => `<div class="tr-row">${Object.keys(x || {}).filter((k) => !skip.test(k) && x[k] !== '' && x[k] != null && typeof x[k] !== 'object').map((k) => `<span><i>${esc(k)}</i> ${esc(String(x[k]).slice(0, 200))}</span>`).join('')}</div>`).join('') + (L.length > 200 ? `<div class="xs muted">… і ще ${L.length - 200}</div>` : '');
+  }
+  VIEWS.trash = function () {
+    const T = S.trashV || {}, d = T.data;
+    let h = header('Архів видалень', 'бачиш лише ти');
+    if (!d) return h + loading();
+    const tot = d.cats.reduce((a, x) => a + x.n, 0);
+    h += `<div class="per"><button type="button" class="per-c${!T.cat ? ' on' : ''}" data-a="trashCat" data-v="">Усе · ${tot}</button>${d.cats.filter((x) => x.n).map((x) => `<button type="button" class="per-c${T.cat === x.key ? ' on' : ''}" data-a="trashCat" data-v="${x.key}">${esc(x.label)} · ${x.n}</button>`).join('')}</div>`;
+    if (!d.rows.length) return h + '<div class="empty">Тут поки порожньо — ніхто нічого не видаляв.</div>';
+    const lab = {}; d.cats.forEach((x) => { lab[x.key] = x.label; });
+    h += `<div class="card list">${d.rows.map((r) => { const open = T.open === r.seq; return `<button type="button" class="li arch" data-a="trashOpen" data-id="${r.seq}"><span class="grow"><b>${esc(r.title || '—')}</b><br>
+      <span class="xs muted">${esc(lab[r.cat] || r.cat)}${r.info ? ' · ' + esc(r.info) : ''}${r.team ? ' · ' + esc(r.team) : ''}</span><br><span class="xs muted">🗑 ${esc(r.by || '—')} · ${(() => { const t = new Date(r.at); return isNaN(t) ? esc(r.at) : esc(fmtDay(ymd(t)) + ' ' + pad(t.getHours()) + ':' + pad(t.getMinutes())); })()}</span>
+      ${open ? `<span class="arch-d">${trashData(r.data) || '<span class="muted">без подробиць</span>'}</span>` : ''}</span>${icon(open ? 'back' : 'chev', 16)}</button>`; }).join('')}</div>`;
+    if (d.more) h += `<button type="button" class="link-btn" data-a="trashMore">Показати ще</button>`;
+    return h;
+  };
   VIEWS.bugs = function () {
     let h = header('Повідомлення про помилки');
     const d = S.bugsD;
@@ -2256,6 +2287,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     // 5. застосунок
     const app = [{ k: 'install', label: IS_INSTALLED ? 'Застосунок MyYL' : 'Додати на головний екран', sub: IS_INSTALLED ? 'встановлено ✓' : (S.homeSt === 'added' ? 'іконку додано ✓' : 'іконка YL на телефоні — як це зробити'), icon: 'phoneApp', ic: 'ic-teal' }];
     app.push({ k: 'bug', label: 'Повідомити про помилку', sub: 'щось не працює чи незручно — напиши', icon: 'send', ic: 'ic-coral' });
+    if (c.isSuper) app.push({ k: 'trash', label: 'Архів видалень', sub: 'усе, що прибрали в застосунку — за розділами', icon: 'doc', ic: 'ic-coral' });
     if (c.isSuper) app.push({ k: 'bugs', label: 'Повідомлення про помилки', sub: 'що пишуть користувачі', icon: 'bell', ic: 'ic-purple', badge: me().bugsOpen });
     return [['Особисте', mine], ['Команда', team], ['Звіти', reps.filter(has)], ['Керування', manage.filter(has)], ['Застосунок', app]];
   }
@@ -2404,9 +2436,13 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const groups = [];
     t.list.forEach((p) => { const g = groups[groups.length - 1]; if (g && g.id === p.teamId) g.list.push(p); else groups.push({ id: p.teamId, name: p.team, list: [p] }); });
     const regN = (l) => l.filter((p) => p.registered !== false).length;
-    if (groups.length === 1) h += `<div class="small muted">${g0Line(groups[0], regN)}</div>`;
+    const canBulk = t.list.some((p) => p.canDrop), selM = !!t.sel;
+    if (groups.length === 1 || canBulk) h += `<div class="row between" style="gap:8px"><span class="small muted">${groups.length === 1 ? g0Line(groups[0], regN) : ''}</span>${canBulk ? `<button type="button" class="link-btn small" data-a="teamSelMode">${selM ? 'Скасувати' : '☑ Вибрати кількох'}</button>` : ''}</div>`;
     h += groups.map((g) => `${groups.length > 1 ? `<div class="sec">${esc(g.name)} · ${g0Line(g, regN)}</div>` : ''}<div class="card list">${g.list.map((p) => {
       const oid = p.tgId + '|' + p.teamId, open = t.open === oid, pr = p.profile || {};
+      const pk = p.tgId + '|' + p.teamId, on = selM && !!t.sel[pk];
+      if (selM) return `<button type="button" class="li${p.canDrop ? '' : ' dim'}" ${p.canDrop ? `data-a="teamSel" data-id="${esc(pk)}"` : 'disabled'}><span class="bank-ck${on ? ' on' : ''}" style="display:inline-flex;align-items:center;justify-content:center">${on ? '✓' : ''}</span>${avaHtml(p.tgId, p.name)}
+        <span class="grow"><span class="b" style="display:block">${esc(p.name)}</span><span class="row wrap" style="gap:6px;margin-top:4px">${p.roles.map((r) => `<span class="tag">${esc(r.label)}</span>`).join('')}</span></span></button>`;
       return `<button type="button" class="li" data-a="teamOpen" data-id="${esc(oid)}">${avaHtml(p.tgId, p.name)}
         <span class="grow"><span class="b" style="display:block">${esc(p.name)}${p.registered !== false ? ylBadge : ''}</span><span class="row wrap" style="gap:6px;margin-top:4px">${p.roles.map((r) => `<span class="tag">${esc(r.label)}</span>`).join('')}${p.registered === false ? '<span class="xs muted">ще не в MyYL</span>' : ''}</span></span></button>
         ${open ? `<div style="padding:0 16px 12px;border-bottom:1px solid var(--line)">${[['Telegram', p.username ? '@' + p.username : ''], ['Instagram', pr.ig], ['Телефон', pr.phone], ['Дата народження', pr.bday ? fmtDay(pr.bday) : ''], ['Родина', pr.family], ['Рік покаяння', pr.repent], ['Рік хрещення', pr.baptism], ['Рік ЛПYL', pr.lpyl], ['Відповідальності', pr.resp]].filter((x) => x[1]).map((x) => `<div class="kv small"><span>${x[0]}</span><span>${esc(x[1])}</span></div>`).join('') || '<div class="small muted">Анкету ще не заповнено</div>'}
@@ -2415,6 +2451,8 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
           ${grantBtn(p.tgId, p.name, 'team', p.teamId)}${grantForm(p.tgId)}
           ${p.canDrop ? `<button type="button" class="btn ghost sm danger-t" style="margin-top:10px;width:100%" data-a="memberRemove" data-ids="${esc(p.roles.map((r) => r.id).join(','))}" data-name="${esc(p.name)}" data-team="${esc(p.team)}" data-reg="${p.registered !== false ? 1 : ''}">🗑 Видалити зі складу</button>` : ''}</div>` : ''}`;
     }).join('')}</div>`).join('') + '<div class="xs muted">Анкету кожен заповнює у своєму профілі.</div>';
+    const nSel = selM ? Object.keys(t.sel).length : 0;
+    if (nSel) h += `<div class="bank-del"><span class="grow small">Вибрано: <b>${nSel}</b></span><button type="button" class="btn sec2 sm danger-t" data-a="teamDelSel">🗑 Видалити зі складу</button></div>`;
     return h;
   };
 
@@ -3330,6 +3368,22 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const parts = [res.added ? 'додано ' + res.added : '', res.linked ? res.linked + ' вже в MyYL — роль додано їм' : '', res.dup ? res.dup + ' вже були в складі' : ''].filter(Boolean);
     toast(parts.join(', ') || 'Нікого не додано', 'success');
     S.team.add = null; S.team.list = null; render(); loadTeam();
+  };
+  A.trashCat = (d) => { S.trashV.cat = d.v; S.trashV.open = null; S.trashV.data = null; render(); loadTrash(); };
+  A.trashOpen = (d) => { S.trashV.open = S.trashV.open === Number(d.id) ? null : Number(d.id); const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.trashMore = () => loadTrash(true);
+  A.teamSelMode = () => { S.team.sel = S.team.sel ? null : {}; S.team.open = null; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.teamSel = (d) => { const T = S.team.sel; if (!T) return; if (T[d.id]) delete T[d.id]; else T[d.id] = 1; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.teamDelSel = async (d, el) => {
+    const T = S.team.sel || {}, L = (S.team.list || []).filter((p) => T[p.tgId + '|' + p.teamId] && p.canDrop);
+    if (!L.length) return;
+    if (!(await confirmAsk('Видалити зі складу ' + plural(L.length, 'людину', 'людей', 'людей') + '?\n\n' + L.map((p) => '• ' + p.name + ' — ' + p.team).join('\n') + '\n\nРолі в цих командах буде знято. Акаунти MyYL лишаться.'))) return;
+    el.disabled = true;
+    let okN = 0, err = '';
+    for (const p of L) { try { await api('memberRemove', { roleIds: p.roles.map((r) => r.id) }); okN++; } catch (e) { err = e.message; } }
+    S.team.sel = null;
+    toast(okN === L.length ? 'Видалено зі складу: ' + okN : 'Видалено ' + okN + ' з ' + L.length + (err ? ' · ' + err : ''), okN === L.length ? 'success' : 'error');
+    loadTeam();
   };
   A.memberRemove = (d) => {
     const msg = 'Видалити ' + d.name + ' зі складу «' + d.team + '»?\n\n' + (d.reg ? 'Ролі в цій команді буде знято. Сам акаунт MyYL лишиться.' : 'Людина ще не в MyYL — якщо вона більше ніде не числиться, запис буде видалено повністю.');
@@ -4651,7 +4705,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     ws: () => Promise.all([wsLoad(true), S.ws.open ? wsLoadCard(S.ws.open) : null, S.ws.page && !S.ws.pe ? wsLoadPage(S.ws.page) : null]),
     home: () => Promise.all([refreshMe(), loadEvents()]), more: refreshMe, calendar: loadEvents, stats: loadStats, known: () => loadKnown(true), team: loadTeam, finance: loadFin,
     requests: loadReqs, perms: loadPerms, inst: loadInst, mystats: loadMyStats, ach: loadAch, bugs: loadBugs, dupes: loadDupes, res: loadRes, dirs: loadDirs,
-    tasks: loadTasks, polls: loadPolls, myyl: loadMyyl, structure: loadTree, pending: refreshMe, bank: loadBank, club: () => (S.club.dirty ? null : loadClub()), clubIdeas: () => reloadIdeas(),
+    tasks: loadTasks, polls: loadPolls, myyl: loadMyyl, structure: loadTree, pending: refreshMe, bank: loadBank, trash: () => loadTrash(), club: () => (S.club.dirty ? null : loadClub()), clubIdeas: () => reloadIdeas(),
   };
   async function pullRefresh() {
     const f = PULL_RELOAD[S.screen];

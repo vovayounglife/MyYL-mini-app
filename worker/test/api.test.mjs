@@ -1284,6 +1284,19 @@ ok(r.ok && !r.data.recent.length, 'статистика: офіс по Укра�
   b = await api(CAP, 'ideaBank', {});
   ok(r.ok && b.data.items.length === n - 1 && !b.data.items.some((x) => x.key === it.key), 'банк ідей: вибране прибрано для всіх');
 }
+
+// ── архів видалень ──
+{
+  let a = await api(VOVA, 'trashList', {});
+  const n = (k) => (a.data.cats.find((x) => x.key === k) || {}).n || 0;
+  ok(a.ok && n('ideas') >= 3 && n('bank') >= 1 && n('reports') >= 0, 'архів видалень: кошик ідей і банк потрапили в архів (' + a.data.cats.filter((x) => x.n).map((x) => x.key + ':' + x.n).join(', ') + ')');
+  r = await api(CAP, 'trashList', {}); ok(!r.ok, 'архів видалень: бачить лише власник');
+  const kl = await api(LEAD, 'knownList', { teamId: capTeam.id });
+  const kx = kl.data.find((x) => x.name === 'Нова Знайома');
+  r = await api(LEAD, 'knownArchive', { teamId: capTeam.id, id: kx && kx.id });
+  a = await api(VOVA, 'trashList', { cat: 'known' });
+  ok(r.ok && a.data.rows[0] && a.data.rows[0].title === 'Нова Знайома' && a.data.rows[0].by && a.data.rows.every((x) => x.cat === 'known') && /"name":"Нова Знайома"/.test(a.data.rows[0].data), 'архів видалень: знаний з усіма даними, хто й коли');
+}
 console.log(fails ? '\n' + fails + ' FAILED' : '\nALL OK');
 // cron at 9:05 Kyiv today, weekly reminder set to today 9h
 const DAYS = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];

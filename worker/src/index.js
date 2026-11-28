@@ -156,7 +156,7 @@ function bad_(msg) { throw new ApiError('bad_request', msg); }
 const NEEDS = {
   me: { log: 'week', events: true, tp: true, ck: true, bugCount: true, lastClubs: true, plans: 'open' },
   clubPage: { log: 'week', clubs: true, plans: 'team', ideas: true }, clubPlanSave: { clubs: true, plans: 'team' }, clubPlanDone: { log: 'week', ck: true, clubs: true, plans: 'team' },
-  clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true }, ideaBankDel: {}, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
+  clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true }, ideaBankDel: {}, trashList: { trash: true }, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
   saveReport: { log: 'week', ck: true }, knownList: { known: true }, knownSave: { known: true }, knownArchive: { known: true }, knownBulk: { known: true }, knownStage: { known: true },
   teamMembers: {}, financeGet: { finance: true }, financeSave: { finance: true },
   finTx: { finance: true, ftx: true }, finTxAdd: { finance: true, ftx: true }, finTxDelete: { finance: true, ftx: true },
@@ -218,6 +218,7 @@ async function runAs_(S, tgUser, action, d, viewAs, actAs) {
     if (need.clubs) await S.loadClubs();
     if (need.plans) await S.loadPlans(need.plans === 'team' ? str_(d.teamId) : need.plans === 'done' ? '*done' : null);
     if (need.ideas) await S.loadIdeas(str_(d.teamId));
+    if (need.trash) await S.loadTrash(str_(d.cat), Number(d.before) || 0);
     if (need.bankSeed) S.bankSeed = ((await S.db.prepare("SELECT * FROM club_ideas WHERE team_id = '_bank' ORDER BY created").all()).results || []);
     if (need.lastClubs) S.lastClubRows = ((await S.db.prepare("SELECT r.* FROM reports r JOIN (SELECT team_id, MAX(date) AS d FROM reports WHERE type = 'club' GROUP BY team_id) m ON r.team_id = m.team_id AND r.date = m.d WHERE r.type = 'club' ORDER BY r.seq").all()).results || []).map(logFromRow);
     if (need.bugCount) S.bugOpen = (await S.db.prepare("SELECT COUNT(*) AS n FROM bugs WHERE COALESCE(done, '') = ''").first('n')) || 0;
@@ -316,6 +317,14 @@ class Store {
     BASE = b; this.b = b;
   }
   // усі звіти за клуб (історія команди й дата останнього звіту)
+  async loadTrash(cat, before) {
+    const w = (cat ? ' AND cat = ?' : '') + (before ? ' AND seq < ?' : ''), args = [].concat(cat ? [cat] : [], before ? [before] : []);
+    const [rs, cn] = await this.db.batch([
+      this.db.prepare('SELECT * FROM trash WHERE 1 = 1' + w + ' ORDER BY seq DESC LIMIT 60').bind(...args),
+      this.db.prepare('SELECT cat, COUNT(*) AS n FROM trash GROUP BY cat'),
+    ]);
+    this.trash = rs.results || []; this.trashCnt = cn.results || []; this.trashCat = cat || '';
+  }
   async loadPlans(teamId) {
     const q = teamId === '*done' ? this.db.prepare("SELECT * FROM club_plans WHERE status = 'done' ORDER BY date DESC LIMIT 3000") : teamId ? this.db.prepare('SELECT * FROM club_plans WHERE team_id = ? ORDER BY date DESC').bind(teamId) : this.db.prepare("SELECT * FROM club_plans WHERE status = 'plan'");
     this.plans = ((await q.all()).results || []).map(planFromRow_);
@@ -629,6 +638,17 @@ function insertRole_(row) {
   S.run('INSERT INTO roles (id, tg_id, name, role_key, level, unit_id, status, decided_by, requested, decided, title) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
     [row.id, row.tgId, row.name, row.key, row.level, row.unitId, row.status, row.decidedBy || '', row.requested || nowIso(), row.decided || '', row.title || ''], true);
   S.b.roles.push(roleFromRow({ id: row.id, tg_id: row.tgId, name: row.name, role_key: row.key, unit_id: row.unitId, status: row.status, requested: row.requested || nowIso(), title: row.title || '' }));
+}
+// ── архів видалень: усе, що прибирають у застосунку, лишається копією в таблиці trash ──
+// переглядає лише власник застосунку (у «Ще»), а скрипт на Диску копіює в таблицю «🗑 Архів видалень»
+const TRASH_CATS = [['people', 'Склад і ролі'], ['known', 'Знані'], ['reports', 'Звіти за клуб'], ['finance', 'Фінанси'], ['events', 'Події'], ['tasks', 'Задачі'], ['polls', 'Опитування'],
+  ['resources', 'Ресурси'], ['ideas', 'Кошик ідей'], ['bank', 'Банк ідей'], ['teams', 'Команди'], ['ws', 'Робочий простір']];
+function trash_(c, cat, title, data, extra) {
+  const x = extra || {};
+  let js = '';
+  try { js = JSON.stringify(data == null ? {} : data); } catch (e) { js = '{}'; }
+  S.run('INSERT INTO trash (cat, title, info, data, team_id, unit, by_id, by_name, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [cat, String(title || '').slice(0, 300), String(x.info || '').slice(0, 500), js.slice(0, 20000), x.teamId || '', x.unit || '', c ? c.id : '', c ? (c.actor ? c.name + ' (через власника)' : c.name) : '', nowIso()]);
 }
 function setRoleStatus_(r, status, by) {
   S.run('UPDATE roles SET status = ?, decided_by = ?, decided = ? WHERE id = ?', [status, by || '', nowIso(), r.id], true);
@@ -1276,11 +1296,13 @@ API.roleEdit = function (c, d) {
   return { role: roleOut_(r) };
 };
 
+const roleT_ = (r) => r.name + ' — ' + r.label + ' · ' + levelLabel_(r.level, r.unitId);
 API.removeRole = function (c, d) {
   const r = loadRoles_().filter((x) => x.id === String(d.roleId) && x.status === ST.ACTIVE)[0];
   if (!r) bad_('Роль не знайдено.');
   if (r.tgId !== c.id && !canDecide_(c, r)) deny_();
   setRoleStatus_(r, ST.REMOVED, c.name);
+  trash_(c, 'people', roleT_(r), r, { info: r.tgId === c.id ? 'сам(а) зняв(ла) роль' : 'знято роль', teamId: r.level === 'team' ? r.unitId : '', unit: r.level + ':' + r.unitId });
   return { ok: true };
 };
 
@@ -1292,7 +1314,7 @@ API.memberRemove = function (c, d) {
   if (!rs.length) bad_('Людину вже прибрано зі складу.');
   if (uniq_(rs.map((r) => r.tgId)).length !== 1) bad_('Обери одну людину.');
   if (!rs.every((r) => canDrop_(c, r))) deny_('Ти не можеш прибрати цю людину зі складу.');
-  rs.forEach((r) => setRoleStatus_(r, ST.REMOVED, c.name));
+  rs.forEach((r) => { setRoleStatus_(r, ST.REMOVED, c.name); trash_(c, 'people', roleT_(r), Object.assign({ person: getPerson_(r.tgId) || null }, r), { info: 'прибрано зі складу', teamId: r.level === 'team' ? r.unitId : '', unit: r.level + ':' + r.unitId }); });
   const id = rs[0].tgId;
   let deleted = false;
   if (!isReal_(id) && !loadRoles_().some((r) => r.tgId === id && (r.status === ST.ACTIVE || r.status === ST.PENDING))) {
@@ -1647,6 +1669,7 @@ API.knownSave = function (c, d) {
 API.knownArchive = function (c, d) {
   const r = knownRowFor_(c, d);
   S.run('UPDATE known SET active = 0, updated = ? WHERE id = ?', [nowIso(), r.id]);
+  trash_(c, 'known', r.name || '', r, { info: 'прибрано зі «Знаних»', teamId: r.team_id || '' });
   if (r.team_id) refreshKnownCount_(r.team_id);
   return { ok: true };
 };
@@ -1810,6 +1833,7 @@ API.finTxDelete = function (c, d) {
   const t = (S.finTx || []).filter((x) => x.id === str_(d.id))[0];
   if (!t) bad_('Запис не знайдено — онови сторінку.');
   S.run('DELETE FROM fin_tx WHERE id = ?', [t.id]);
+  trash_(c, 'finance', (t.kind === 'in' ? 'Дохід' : 'Витрата') + ' ' + (t.amount || '') + ' · ' + (t.date || '') + (t.note ? ' · ' + t.note : ''), t, { teamId: teamId });
   finApply_(c, teamId, t.date.slice(0, 7), finDelta_(t, -1));
   S.finTx = S.finTx.filter((x) => x.id !== t.id);
   return API.finTx(c, d);
@@ -1936,10 +1960,12 @@ API.eventDelete = function (c, d) {
   if (d.only && id.indexOf('@') > 0) {
     const day = id.split('@')[1];
     if (e.skip.indexOf(day) < 0) e.skip.push(day);
+    trash_(c, 'events', e.title + ' · ' + day, e, { info: 'скасовано одну дату повторюваної події', unit: e.level + ':' + e.unitId });
     S.run('UPDATE events SET rep_skip = ? WHERE id = ?', [e.skip.join(','), e.id]);
     S.run('DELETE FROM rsvp WHERE event_id = ?', [id]);
     return { ok: true };
   }
+  trash_(c, 'events', e.title + ' · ' + e.date, e, { info: 'подію видалено', teamId: e.level === 'team' ? e.unitId : '', unit: e.level + ':' + e.unitId });
   S.run('DELETE FROM events WHERE id = ?', [e.id]);
   S.run("DELETE FROM rsvp WHERE event_id = ? OR event_id LIKE ?", [e.id, e.id + '@%']);
   return { ok: true };
@@ -2045,7 +2071,12 @@ API.teamDelete = function (c, d) {
     S.run('UPDATE events SET aud = REPLACE(aud, ?, ?) WHERE aud LIKE ?', [',t:' + t.id + ',', ',t:' + into + ',', '%,t:' + t.id + ',%']);
     refreshKnownCount_(into);
   } else {
-    // без перенесення: ролі знімаються, дані команди видаляються
+    // без перенесення: ролі знімаються, дані команди видаляються — але копія лишається в архіві видалень
+    const by = [c.id, c.actor ? c.name + ' (через власника)' : c.name, nowIso()];
+    S.run("INSERT INTO trash (cat, title, info, data, team_id, unit, by_id, by_name, at) SELECT 'reports', 'Звіти команди ' || ?, 'видалено разом з командою', json_group_array(json_object('id', id, 'type', type, 'date', date, 'mode', mode, 'count', count, 'new', new_t, 'leaders', leaders, 'hours', hours, 'topic', topic, 'note', note, 'author', author)), ?, '', ?, ?, ? FROM reports WHERE team_id = ? HAVING COUNT(*) > 0",
+      [t.name, t.id].concat(by, [t.id]));
+    S.run("INSERT INTO trash (cat, title, info, data, team_id, unit, by_id, by_name, at) SELECT 'known', 'Знані команди ' || ?, 'видалено разом з командою', json_group_array(json_object('name', name, 'phone', phone, 'ig', ig, 'bday', bday, 'school', school, 'stage', stage, 'note', note, 'added', added, 'active', active)), ?, '', ?, ?, ? FROM known WHERE team_id = ? HAVING COUNT(*) > 0",
+      [t.name, t.id].concat(by, [t.id]));
     S.run("UPDATE roles SET status = ? WHERE level = 'team' AND unit_id = ?", [ST.REMOVED, t.id], true);
     S.run('DELETE FROM reports WHERE team_id = ?', [t.id]);
     S.run('DELETE FROM known WHERE team_id = ?', [t.id]);
@@ -2053,6 +2084,7 @@ API.teamDelete = function (c, d) {
     S.run('DELETE FROM rsvp WHERE event_id IN (SELECT id FROM events WHERE level = ? AND unit_id = ?)', ['team', t.id]);
     S.run("DELETE FROM events WHERE level = 'team' AND unit_id = ?", [t.id]);
   }
+  trash_(c, 'teams', t.name, Object.assign({ usage: u }, t), { info: into ? 'обʼєднано з «' + (st.team[into] || {}).name + '»' : 'команду видалено', teamId: t.id });
   S.run('DELETE FROM teams WHERE id = ?', [t.id], true);
   return { ok: true, merged: !!into };
 };
@@ -2496,6 +2528,7 @@ API.taskClose = function (c, d) {
 };
 API.taskDelete = function (c, d) {
   const t = myTP_(S.tasks, c, d.id, 'Задачу');
+  trash_(c, 'tasks', t.title || t.text || '', t);
   S.run('DELETE FROM task_people WHERE task_id = ?', [t.id]);
   S.run('DELETE FROM tasks WHERE id = ?', [t.id]);
   return { ok: true };
@@ -2569,6 +2602,7 @@ API.pollClose = function (c, d) {
 };
 API.pollDelete = function (c, d) {
   const p = myTP_(S.polls, c, d.id, 'Опитування');
+  trash_(c, 'polls', p.question || p.title || '', p);
   S.run('DELETE FROM poll_votes WHERE poll_id = ?', [p.id]);
   S.run('DELETE FROM polls WHERE id = ?', [p.id]);
   return { ok: true };
@@ -2656,6 +2690,7 @@ API.resDelete = function (c, d) {
   const x = (S.res || []).filter((y) => y.id === str_(d.id))[0];
   if (!x) bad_('Ресурс не знайдено.');
   if (!(isSuper_(c) || x.authorId === c.id)) deny_('Видалити може лише автор.');
+  trash_(c, 'resources', x.title || '', x);
   S.run('DELETE FROM resources WHERE id = ?', [x.id]);
   return { ok: true };
 };
@@ -3123,9 +3158,11 @@ API.clubIdeaAdd = function (c, d) {
 API.clubIdeaDel = function (c, d) {
   const teamId = str_(d.teamId);
   if (!clubPlanCan_(c, teamId).ideaDel) deny_('Чистити кошик ідей можуть капітан і адмін команди.');
-  if (d.all) { const cat = IDEA_CATS.some((x) => x[0] === d.cat) ? d.cat : ''; S.run('DELETE FROM club_ideas WHERE team_id = ?' + (cat ? ' AND cat = ?' : ''), cat ? [teamId, cat] : [teamId]); return { ok: true }; }
+  if (d.all) { const cat = IDEA_CATS.some((x) => x[0] === d.cat) ? d.cat : '';
+    (S.ideas || []).filter((i) => !cat || i.cat === cat).forEach((i) => trash_(c, 'ideas', i.text, i, { info: 'очищено кошик', teamId: teamId })); S.run('DELETE FROM club_ideas WHERE team_id = ?' + (cat ? ' AND cat = ?' : ''), cat ? [teamId, cat] : [teamId]); return { ok: true }; }
   const x = (S.ideas || []).filter((i) => i.id === str_(d.id))[0];
   if (!x) bad_('Ідею вже видалено.');
+  trash_(c, 'ideas', x.text, x, { teamId: teamId });
   S.run('DELETE FROM club_ideas WHERE id = ? AND team_id = ?', [x.id, teamId]);
   return { ok: true };
 };
@@ -3171,10 +3208,18 @@ API.ideaBank = function (c) {
 };
 function bankHidden_() { try { return JSON.parse(S.setting('BANK_HIDE') || '[]'); } catch (e) { return []; } }
 // лише власник: прибрати вибрані ідеї з банку
+API.trashList = function (c, d) {
+  if (!isSuper_(c) || c.actor) deny_();
+  const st = loadStruct_(), cnt = {};
+  (S.trashCnt || []).forEach((r) => { cnt[r.cat] = r.n; });
+  return { cats: TRASH_CATS.map((x) => ({ key: x[0], label: x[1], n: cnt[x[0]] || 0 })), cat: S.trashCat || '',
+    rows: (S.trash || []).map((r) => ({ seq: r.seq, cat: r.cat, title: r.title, info: r.info || '', team: r.team_id ? (st.team[r.team_id] || {}).name || '' : '', by: r.by_name || '', at: r.at, data: r.data })), more: (S.trash || []).length === 60 };
+};
 API.ideaBankDel = function (c, d) {
   if (!isSuper_(c) || c.actor) deny_();
   const keys = (Array.isArray(d.keys) ? d.keys : []).map(String).filter((k) => /^[a-z]+\|/.test(k)).slice(0, 500);
   if (!keys.length) bad_('Нічого не вибрано.');
+  keys.forEach((k) => trash_(c, 'bank', k.split('|').slice(1).join('|'), { key: k }, { info: 'прибрано з банку ідей' }));
   const L = uniq_(bankHidden_().concat(keys)).slice(-5000);
   S.b.settings.BANK_HIDE = JSON.stringify(L);
   S.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['BANK_HIDE', S.b.settings.BANK_HIDE], true);
@@ -3187,6 +3232,7 @@ API.clubDelete = function (c, d) {
   const r = (S.clubs || []).filter((x) => x.id === str_(d.id))[0];
   if (!r) bad_('Звіт уже видалено.');
   if (!canClubFix_(c, r.teamId)) deny_('Видаляти звіт за клуб можуть ті, хто його вносить, а також Еріа Директор і Еріа Адмін.');
+  trash_(c, 'reports', 'Клуб ' + ((loadStruct_().team[r.teamId] || {}).name || '') + ' · ' + r.date + ' · ' + (r.mode === MODE.none ? 'не було' : (r.count || 0) + ' підл.'), r, { teamId: r.teamId });
   S.run('DELETE FROM reports WHERE id = ?', [r.id]);
   return { ok: true };
 };
@@ -4483,6 +4529,11 @@ async function handleAdmin(req, env, ctx, url) {
     return json({ ok: true, imported: stm.length - 1, cursor: { seq: maxSeq, since: new Date().toISOString() } });
   }
 
+  if (action === 'trash') {
+    // для скрипта Google: нове в архіві видалень після seq
+    const rs = await db.prepare('SELECT t.seq, t.cat, t.title, t.info, t.data, t.team_id, COALESCE(tm.name, \'\') AS team, t.by_name, t.at FROM trash t LEFT JOIN teams tm ON tm.id = t.team_id WHERE t.seq > ? ORDER BY t.seq LIMIT 500').bind(Number(body.seq) || 0).all();
+    return json({ ok: true, cats: TRASH_CATS, rows: rs.results || [] });
+  }
   if (action === 'sync') {
     // для скрипта Google: структура, доступи і все нове з минулого разу
     const cur = body.cursor || {};
@@ -4991,6 +5042,7 @@ API.wsCardDelete = function (c, d) {
   if (!x) bad_('Задачу не знайдено.');
   if (!A.admin && x.authorId !== c.id) deny_('Видалити задачу може її автор або той, хто керує простором. Можна перенести в архів.');
   W.cards.splice(W.cards.indexOf(x), 1);
+  trash_(c, 'ws', 'Задача: ' + x.title, x);
   S.run('DELETE FROM ws_comments WHERE card_id = ?', [x.id]);
   S.run('DELETE FROM ws_cards WHERE id = ?', [x.id]);
   wsLog_(c, 'видалив(ла) задачу «' + x.title + '»', '');
@@ -5015,6 +5067,7 @@ API.wsCommentDelete = function (c, d) {
   const k = (S.wsComments || []).filter((y) => y.id === str_(d.id))[0];
   if (!k) bad_('Коментар не знайдено.');
   if (k.tgId !== c.id && !A.admin) deny_('Видалити можна лише свій коментар.');
+  trash_(c, 'ws', 'Коментар: ' + String(k.text || '').slice(0, 120), k);
   S.run('DELETE FROM ws_comments WHERE id = ?', [k.id]);
   S.wsComments.splice(S.wsComments.indexOf(k), 1);
   S.ws.cc[k.card] = Math.max(0, (S.ws.cc[k.card] || 1) - 1);
@@ -5057,6 +5110,7 @@ API.wsColDelete = function (c, d) {
   if (W.cols.filter((k) => k.board === col.board).length <= 1) bad_('На дошці має лишитися хоча б одна колонка.');
   if (W.cards.some((x) => x.col === col.id && !x.archived)) bad_('Спершу перенеси задачі з цієї колонки.');
   W.cols.splice(W.cols.indexOf(col), 1);
+  trash_(c, 'ws', 'Колонка: ' + (col.title || col.name || ''), col);
   S.run('DELETE FROM ws_cols WHERE id = ?', [col.id]);
   return API.ws(c);
 };
@@ -5086,6 +5140,7 @@ API.wsBoardDelete = function (c, d) {
   if (W.boards.length <= 1) bad_('Має лишитися хоча б одна дошка.');
   if (W.cards.some((x) => x.board === b.id && !x.archived)) bad_('На дошці ще є задачі — перенеси або видали їх.');
   W.boards.splice(W.boards.indexOf(b), 1);
+  trash_(c, 'ws', 'Дошка: ' + (b.title || b.name || ''), b);
   W.cols = W.cols.filter((k) => k.board !== b.id);
   S.run('DELETE FROM ws_cols WHERE board_id = ?', [b.id]);
   S.run('DELETE FROM ws_cards WHERE board_id = ?', [b.id]);
@@ -5144,6 +5199,7 @@ API.wsPageDelete = function (c, d) {
   if (!p) bad_('Сторінку не знайдено.');
   if (!A.admin && p.authorId !== c.id) deny_('Видалити сторінку може її автор або той, хто керує простором.');
   const ids = [p.id].concat(wsDescendants_(p.id));
+  trash_(c, 'ws', 'Сторінка: ' + p.title + (ids.length > 1 ? ' (+' + (ids.length - 1) + ' вкладених)' : ''), { page: p, ids: ids });
   S.run('DELETE FROM ws_pages WHERE id IN (SELECT value FROM json_each(?))', [JSON.stringify(ids)]);
   W.pages = W.pages.filter((x) => ids.indexOf(x.id) < 0);
   wsLog_(c, 'видалив(ла) сторінку «' + p.title + '»', '');
@@ -5174,6 +5230,7 @@ API.wsItemDelete = function (c, d) {
   const W = S.ws, it = W.items.filter((x) => x.id === str_(d.id))[0];
   if (!it) bad_('Не знайдено.');
   W.items.splice(W.items.indexOf(it), 1);
+  trash_(c, 'ws', 'Пункт стратегії: ' + (it.title || it.name || ''), it);
   W.cards.filter((x) => x.item === it.id).forEach((x) => { x.item = ''; });
   S.run("UPDATE ws_cards SET item_id = '' WHERE item_id = ?", [it.id]);
   S.run('DELETE FROM ws_items WHERE id = ?', [it.id]);
@@ -5254,6 +5311,7 @@ API.wsMemberRemove = function (c, d) {
   if (m.tgId === c.id) bad_('Себе прибрати не можна.');
   if (m.role === 'admin' && W.members.filter((x) => x.role === 'admin').length <= 1) bad_('Має лишитися хоча б одна людина, що керує простором.');
   W.members.splice(W.members.indexOf(m), 1);
+  trash_(c, 'ws', 'Учасник простору: ' + (m.name || m.tgId), m);
   S.run('DELETE FROM ws_members WHERE ws = ? AND tg_id = ?', [W.id, m.tgId]);
   return API.ws(c);
 };
