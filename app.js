@@ -143,7 +143,7 @@
     get(k) { if (VIEW_AS || ACT_AS) return null; try { return JSON.parse(localStorage.getItem('yl1:' + UID + ':' + k)); } catch (e) { return null; } },
     set(k, v) { if (VIEW_AS || ACT_AS) return; try { localStorage.setItem('yl1:' + UID + ':' + k, JSON.stringify(v)); } catch (e) { /* повна памʼять — не страшно */ } },
   };
-  const statsKey = () => [((S.pick && S.pick.stats) || { keys: [] }).keys.join(','), S.stats.cat, S.stats.period, S.stats.period === 'custom' ? S.stats.from + '_' + S.stats.to : ''].join('|');
+  const statsKey = () => [((S.pick && S.pick.stats) || { keys: [] }).keys.join(','), S.stats.cat, S.stats.period, S.stats.period === 'custom' ? S.stats.from + '_' + S.stats.to : S.stats.period === 'season' ? S.stats.season || '' : '', ymd(new Date())].join('|');
   // чи можна зараз перемалювати екран, не збивши людині введення
   const safeToRender = () => !(S.screen === 'ws' && S.ws && wsBusyForm()) && !['add', 'onboarding', 'finance', 'profile', 'broadcast', 'report'].includes(S.screen) && !S.evForm && !S.tasks.form && !S.polls.form && !S.res.form && !S.known.edit && !S.known.bulk && !S.structEdit && !S.thanks && !(S.screen === 'club' && S.club.dirty);
 
@@ -316,7 +316,7 @@
     if (screen === 'calendar' && S.events) { /* показуємо, що є, і тихо оновлюємо */ }
     if (screen === 'calendar') { S.ev = o.ev || null; S.evForm = null; loadEvents(); }
     if (screen === 'add') { if (o.type) { S.addKnown = false; S.addFin = false; } S.fx.data = null; initAdd(o.type, o.teamId); }
-    if (screen === 'stats') { if (o.scope) setPick('stats', o.scope); ensurePick('stats'); if (o.cat) S.stats.cat = o.cat; loadStats(); }
+    if (screen === 'stats') { if (o.scope) setPick('stats', o.scope); ensurePick('stats'); if (o.cat) S.stats.cat = o.cat; if (S.stats.cat === 'my') loadMyStats(); else loadStats(); }
     if (screen === 'known') { S.known.detail = null; S.known.edit = null; S.known.bulk = null; if (S.known.mode === 'browse') ensurePick('known', ownTeamKeys('known')); loadKnown(); }
     if (screen === 'team') { S.team.open = null; ensurePick('team', ownTeamKeys('team')); loadTeam(); }
     if (screen === 'finance') { ensurePick('finance', ownTeamKeys('finance')); loadFin(); }
@@ -420,7 +420,7 @@
     if (hit) S.stats.data = hit;
     S.stats.loading = true; render();
     try {
-      const d = await api('stats', { units: S.pick.stats.keys, cat: S.stats.cat, period: S.stats.period, from: S.stats.from, to: S.stats.to });
+      const d = await api('stats', Object.assign({ units: S.pick.stats.keys, cat: S.stats.cat }, periodParams(S.stats)));
       if (statsKey() !== key) return; // людина вже перейшла далі
       S.stats.data = d; S.stats.at = 'оновлено о ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes());
       if (d.scope.level !== 'multi' && S.pick.stats.keys.join() !== d.scope.key) setPick('stats', d.scope.key);
@@ -537,9 +537,16 @@
     const enter = vKey !== S._vKey; S._vKey = vKey;
     const ab = ACT_AS ? `<div class="viewbar actbar" role="status"><span class="grow">🎭 <b>Ти зараз як:</b> ${esc((S.me && S.me.actAs && S.me.actAs.name) || ACT_AS.name)} · усе, що зробиш, буде від її/його імені</span><button type="button" data-a="actExit">Вийти</button></div>` : '';
     const vb = VIEW_AS && S.me && S.me.viewAs ? `<div class="viewbar" role="status"><span class="grow">👁 <b>Режим перегляду</b> · ${esc(S.me.viewAs.label)} · ${esc(S.me.viewAs.unitName || '')}</span><button type="button" data-a="viewExit">Вийти</button></div>` : '';
+    // рядки вибору регіон / ерія / команда: зберігаємо, куди їх прогорнули вбік
+    document.querySelectorAll('.pk-s[data-row]').forEach((x) => { S.pkScroll = S.pkScroll || {}; S.pkScroll[x.dataset.row] = x.scrollLeft; });
     $app.innerHTML = ab + vb + `<main class="main${nav ? '' : ' no-nav'}${enter ? ' enter' : ''}${vb || ab ? ' has-viewbar' : ''}">${view}</main>${nav}` + (S.thanks ? `<div class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="thxT"><div class="modal">
       <div id="thxT" class="thx-text">Дякую тобі за вірність в малому</div>
       <button type="button" class="thx-btn" data-a="thanksClose" aria-label="Амінь">🙏</button></div></div>` : '');
+    document.querySelectorAll('.pk-s[data-row]').forEach((x) => {
+      const v = (S.pkScroll || {})[x.dataset.row];
+      if (v != null) x.scrollLeft = v;
+      else { const on = x.querySelector('.pk-c.on'); if (on && on.offsetLeft + on.offsetWidth > x.clientWidth) x.scrollLeft = on.offsetLeft - 24; }
+    });
     if (S.toast) document.body.insertAdjacentHTML('beforeend', document.querySelector('.toast') ? '' : `<div class="toast" role="status">${esc(S.toast)}</div>`);
     syncBack();
     glide();
@@ -775,9 +782,11 @@
     const shown = list.slice(0, B.more || 40);
     let grp = '';
     const grpHead = (x) => { if (x.cat !== 'movie' || !x.pick) return ''; const g = String(x.desc || '').split(' · ')[0]; if (!g || g === grp) return ''; grp = g; return `<div class="li bank-grp">🎬 ${esc(g)}</div>`; };
-    h += `<div class="card list" id="bankList">${shown.map((x) => `${T === 'movie' ? grpHead(x) : ''}<div class="li" style="align-items:flex-start;gap:10px"><span class="idea-ic">${IDEA_IC[x.cat]}</span><span class="grow"><b>${esc(x.text)}</b>${x.desc ? `<br><span class="small" style="white-space:pre-line">${esc(T === 'movie' && x.pick ? x.desc.split(' · ').slice(1).join(' · ') : x.desc)}</span>` : ''}
+    h += `<div class="card list" id="bankList">${shown.map((x) => `${T === 'movie' ? grpHead(x) : ''}<div class="li" style="align-items:flex-start;gap:10px">${d.canDel ? `<button type="button" class="bank-ck${(B.sel || {})[x.key] ? ' on' : ''}" data-a="bankSel" data-k="${esc(x.key)}" aria-label="Вибрати">${(B.sel || {})[x.key] ? '✓' : ''}</button>` : ''}<span class="idea-ic">${IDEA_IC[x.cat]}</span><span class="grow"><b>${esc(x.text)}</b>${x.desc ? `<br><span class="small" style="white-space:pre-line">${esc(T === 'movie' && x.pick ? x.desc.split(' · ').slice(1).join(' · ') : x.desc)}</span>` : ''}
       <br><span class="xs muted">${bankFrom(x)}</span></span></div>`).join('') || '<div class="li small muted">Нічого не знайдено</div>'}</div>`;
     if (list.length > shown.length) h += `<button type="button" class="link-btn" data-a="bankMore">Показати ще ${list.length - shown.length}</button>`;
+    const nSel = Object.keys(B.sel || {}).length;
+    if (d.canDel && nSel) h += `<div class="bank-del"><span class="grow small">Вибрано: <b>${nSel}</b> · <button type="button" class="link-btn xs" data-a="bankSelNone">скинути</button></span><button type="button" class="btn sec2 sm danger-t" data-a="bankDel">🗑 Видалити</button></div>`;
     return h;
   };
 
@@ -1130,16 +1139,71 @@
   }
 
   // ───────────── СТАТИСТИКА ─────────────
+  // «Що показати» — компактна сітка у два рядки, першою — «Моя»
+  const CAT_IC = { my: ['profile', 'cc-pink'], overview: ['stats', 'cc-teal'], people: ['tree', 'cc-blue'], club: ['club', 'cc-coral'], mg: ['mg', 'cc-purple'], kr: ['kr', 'cc-blue'], known: ['known', 'cc-yellow'], finance: ['finance', 'cc-green'] };
+  function statsCats(cats, st) {
+    const L = [{ key: 'my', label: 'Моя' }].concat(cats || []);
+    const cur = st.cat === 'my' ? 'my' : st.loading || !st.data ? st.cat : st.data.cat;
+    const SHORT = { people: 'Склад', mg: 'МГ', kr: 'КР', finance: 'Фінанси' };
+    return `<div class="cat-grid">${L.map((c) => { const k = CAT_IC[c.key] || ['stats', 'cc-teal']; return `<button type="button" class="cat-t ${k[1]}${c.key === cur ? ' on' : ''}" data-a="statsCat" data-c="${c.key}" title="${esc(c.label)}"><span class="cat-i">${icon(k[0], 15)}</span><span>${esc(SHORT[c.key] || c.label)}</span></button>`; }).join('')}</div>`;
+  }
+  // «Моя статистика» всередині статистики
+  function myStatsSection() {
+    const P = S.myStatsP || 'all';
+    let h = `<div class="per">${MS_P.map((p) => `<button type="button" class="per-c${p[0] === P ? ' on' : ''}" data-a="msPeriod" data-p="${p[0]}">${p[1]}</button>`).join('')}</div>`;
+    return h + (S.myStats ? myStatsBody(S.myStats) : loading());
+  }
+  // регіон / ерія / команда — рядками; кожен рядок гортається вбік, позиція зберігається
+  function statsRows() {
+    const T = pkTree('stats'), P = S.pick.stats;
+    if (!P || T.units.length < 2) return '';
+    const key = P.keys[0], path = [];
+    for (let x = T.by[key]; x; x = T.by[x.parent]) path.unshift(x);
+    const tops = T.kids('');
+    const LBL = { nat: 'Україна', office: 'Офіс', region: 'Регіон', area: 'Ерія', team: 'Команда' };
+    const nm = (u) => (u.level === 'nat' ? 'Уся Україна' : u.level === 'office' ? 'Нац. офіс' : u.name);
+    const rows = [];
+    let opts, sel, i = 0, base = null;
+    if (tops.length === 1) { base = tops[0]; i = 2; opts = T.kids(base.key); sel = path[1] || null; }
+    else {
+      const nat = tops.find((u) => u.level === 'nat');
+      opts = tops.slice();
+      if (nat) { opts = opts.concat(T.kids(nat.key)); }
+      if (nat && path[0] === nat && path[1]) { sel = path[1]; i = 2; } else { sel = path[0]; i = 1; }
+    }
+    let lvl = (opts.find((u) => u.level !== 'nat' && u.level !== 'office') || opts[0] || {}).level;
+    if (opts.length) rows.push({ label: LBL[lvl] || 'Рівень', all: base, opts: opts, sel: sel });
+    let node = sel;
+    while (node && T.kids(node.key).length) {
+      const k = T.kids(node.key), nx = path[i] || null;
+      rows.push({ label: LBL[k[0].level] || '', all: node, opts: k, sel: nx });
+      node = nx; i++;
+    }
+    return `<div class="pk-rows">${rows.map((r, ri) => `<div class="pk-row"><span class="pk-l">${esc(r.label)}</span><div class="pk-s" data-row="${ri}:${esc((r.all || r.opts[0] || {}).key || '')}">${r.all ? `<button type="button" class="pk-c${!r.sel ? ' on' : ''}" data-a="pkRow" data-k="${esc(r.all.key)}">Усі</button>` : ''}${r.opts.map((u) => `<button type="button" class="pk-c${r.sel && r.sel.key === u.key ? ' on' : ''}" data-a="pkRow" data-k="${esc(u.key)}">${esc(nm(u))}</button>`).join('')}</div></div>`).join('')}</div>`;
+  }
+  // «Огляд»: кожен розділ підряд — головні цифри й міні-графік; натиск відкриває розділ
+  function overviewSections(L) {
+    return `<div class="sec">Огляд по розділах</div>` + L.map((x) => {
+      const k = CAT_IC[x.key] || ['stats', 'cc-teal'], mx = Math.max.apply(null, x.bars.concat([1]));
+      const t = x.trend;
+      return `<button type="button" class="card ov" data-a="statsCat" data-c="${x.key}"><div class="row between"><span class="row" style="gap:8px"><span class="cat-i ${k[1]}">${icon(k[0], 16)}</span><b>${esc(x.label)}</b></span>
+        <span class="row" style="gap:6px">${t ? `<span class="tr-delta ${t.delta > 0 ? 'up' : t.delta < 0 ? 'down' : 'flat'}" style="font-size:12px;padding:3px 8px">${t.delta > 0 ? '▲ +' + nf(t.delta) : t.delta < 0 ? '▼ −' + nf(-t.delta) : 'без змін'}</span>` : ''}${icon('chev', 16)}</span></div>
+        <div class="ov-k">${x.kpis.map((q) => `<span><b>${esc(q.v)}</b><span class="xs muted">${esc(q.l)}</span></span>`).join('')}</div>
+        ${x.bars.length > 1 && x.bars.some((v) => v) ? `<div class="ov-bars">${x.bars.map((v) => `<i style="height:${Math.max(2, Math.round(v / mx * 28))}px"></i>`).join('')}</div>` : ''}</button>`;
+    }).join('');
+  }
   VIEWS.stats = function () {
     const st = S.stats, d = st.data;
     const pathSub = !d ? '' : d.scope.level === 'multi' ? d.scope.label : d.path && d.path.length > 1 ? d.path.slice(0, -1).map((p) => p.label).join(' › ') : '';
     let h = header('Статистика', pathSub);
-    // єдиний вибір рівня й одиниць — без гортання
-    h += picker('stats');
+    const my = st.cat === 'my';
+    // вибір: регіон / ерія / команда — окремими рядками
+    if (!my) h += statsRows();
+    if (my) h += statsCats(d ? d.cats : [], st) + myStatsSection();
+    if (my) return h;
     if (!d) return h + loading();
     // що показати — окремі плитки з іконками (інший вигляд, ніж вибір регіону / ерії / команди)
-    const CAT_IC = { overview: ['stats', 'cc-teal'], people: ['profile', 'cc-blue'], club: ['club', 'cc-coral'], mg: ['mg', 'cc-purple'], kr: ['kr', 'cc-blue'], known: ['known', 'cc-yellow'], finance: ['doc', 'cc-green'] };
-    if (d.cats.length > 1) h += `<div class="sec" style="margin-bottom:-4px">Що показати</div><div class="cat-strip">${d.cats.map((c) => { const k = CAT_IC[c.key] || ['stats', 'cc-teal']; return `<button type="button" class="cat-t ${k[1]}${c.key === (st.loading ? st.cat : d.cat) ? ' on' : ''}" data-a="statsCat" data-c="${c.key}"><span class="cat-i">${icon(k[0], 20)}</span><span>${esc(c.label)}</span></button>`; }).join('')}</div>`;
+    h += statsCats(d.cats, st);
     h += periodBar(st, 'stats');
     // за кого зараз показано статистику
     { const LV = { region: 'Регіон ', area: 'Ерія ', team: 'Команда ' }; const sc = d.scope || {}; const pth = d.path || [];
@@ -1148,6 +1212,7 @@
       h += `<div class="stat-who">📍 Показано: <b>${esc(main)}</b>${up ? `<span class="xs muted"> · ${esc(up)}</span>` : ''}</div>`; }
     h += `<div class="xs muted">${st.loading ? 'Оновлюю…' : 'Дані живі: оновлюються одразу після внесення' + (st.at ? ' · ' + st.at : '')} · <button type="button" class="link-btn xs" data-a="statsReload">↻ оновити</button>${d.cat === 'known' ? '<br>Знані «Без команди» рахуються на рівні ерії чи регіону того, хто вніс.' : ''}</div>`;
     h += `<div class="kpis">${d.kpis.map((k) => `<div class="card kpi"><div class="v">${esc(k.v)}</div><div class="l">${esc(k.l)}</div></div>`).join('')}</div>`;
+    if (d.cat === 'overview' && (d.sections || []).length) h += overviewSections(d.sections);
 
     if (d.trend && d.trend.points.length) h += trendCard(d.trend);
     const bars = d.chart.bars, max = Math.max.apply(null, bars.map((x) => x.v).concat([1]));
@@ -1206,9 +1271,14 @@
   // «Останні внесені» — свіжі записи в цій ланці
   function recentCard(list) {
     const T = { club: 'Клуб', mg: 'Мала група', kr: 'КР' };
+    const tabs = [['all', 'Усі'], ['club', 'Клуби'], ['mg', 'Малі групи'], ['kr', 'КР']].filter((t) => t[0] === 'all' || list.some((r) => r.type === t[0]));
+    const cur = tabs.some((t) => t[0] === S.stats.recentT) ? S.stats.recentT : 'all';
+    const all = list;
+    list = cur === 'all' ? all : all.filter((r) => r.type === cur);
     const shown = S.stats.recentAll ? list : list.slice(0, 5);
     const nums = (r) => (r.none ? 'не було' : r.type === 'kr' ? fmtNum(r.hours) + ' год' : r.teens + ' п' + (r.newT ? ' (нових ' + r.newT + ')' : '') + (r.leaders ? ' · ' + r.leaders + ' л' : '') + (r.parents ? ' · ' + r.parents + ' батьків' : ''));
     return `<div class="card col" style="gap:6px"><div class="row between"><h2>Останні внесені</h2><span class="xs muted">${list.length}</span></div>
+      ${tabs.length > 2 ? `<div class="per">${tabs.map((t) => `<button type="button" class="per-c${cur === t[0] ? ' on' : ''}" data-a="recentT" data-v="${t[0]}">${t[1]} · ${t[0] === 'all' ? all.length : all.filter((r) => r.type === t[0]).length}</button>`).join('')}</div>` : ''}
       ${shown.map((r) => `<div class="ch-row"><div class="row between" style="gap:8px"><span><span class="tag">${T[r.type]}</span> <span class="b">${esc(fmtDay(r.date))}</span></span><span class="small b">${esc(nums(r))}</span></div>
         <div class="xs muted">${r.team ? esc(r.team) + ' · ' : ''}${esc(r.author || '—')}${r.created ? ' · внесено ' + esc(fmtDay(String(r.created).slice(0, 10))) : ''}</div></div>`).join('')}
       ${list.length > 5 ? `<button type="button" class="link-btn" data-a="recentMore">${S.stats.recentAll ? 'Згорнути' : 'Показати ще (' + (list.length - 5) + ')'}</button>` : ''}</div>`;
@@ -1578,8 +1648,32 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   };
 
   // ───────────── ПЕРІОД (спільний) ─────────────
+  // періоди: поточний тиждень / місяць, попередній місяць, сезон, рік служіння (вересень–серпень), свій
+  const SEASONS = [['winter', 'Зима', 12], ['spring', 'Весна', 3], ['summer', 'Літо', 6], ['autumn', 'Осінь', 9]];
+  function seasonRange(key) {
+    const t = new Date(), m = t.getMonth() + 1, y = t.getFullYear(), sd = SEASONS.find((x) => x[0] === key) || SEASONS[0];
+    // останній такий сезон, що вже почався
+    let sy = y; const startM = sd[2];
+    if (startM === 12) { if (m < 12) sy = y - 1; } else if (m < startM) sy = y - 1;
+    const from = sy + '-' + pad(startM) + '-01';
+    const e = new Date(sy, startM - 1 + 3, 0);
+    return { from: from, to: ymd(e), label: sd[1] + ' ' + (startM === 12 ? String(sy).slice(2) + '/' + String(sy + 1).slice(2) : sy) };
+  }
+  const curSeason = () => { const m = new Date().getMonth() + 1; return m === 12 || m <= 2 ? 'winter' : m <= 5 ? 'spring' : m <= 8 ? 'summer' : 'autumn'; };
+  function periodParams(o) {
+    const t = new Date(), today = ymd(t), first = (dt) => ymd(new Date(dt.getFullYear(), dt.getMonth(), 1));
+    if (o.period === 'week') return { period: 'week' };
+    if (o.period === 'month') return { period: 'custom', from: first(t), to: today };
+    if (o.period === 'prev') { const pm = new Date(t.getFullYear(), t.getMonth() - 1, 1); return { period: 'custom', from: ymd(pm), to: ymd(new Date(t.getFullYear(), t.getMonth(), 0)) }; }
+    if (o.period === 'season') { const r = seasonRange(o.season || curSeason()); return { period: 'custom', from: r.from, to: r.to }; }
+    if (o.period === 'year') return { period: 'custom', from: (t.getMonth() >= 8 ? t.getFullYear() : t.getFullYear() - 1) + '-09-01', to: today };
+    if (o.period === 'custom') return { period: 'custom', from: o.from, to: o.to };
+    return { period: o.period };
+  }
   function periodBar(o, scr) {
-    let h = `<div class="seg">${[['week', 'Тиждень'], ['month', 'Місяць'], ['q', '3 міс'], ['year', 'Рік'], ['custom', 'Свій']].map((p) => `<button type="button" class="${p[0] === o.period ? 'on' : ''}" data-a="statsPeriod" data-s="${scr}" data-p="${p[0]}">${p[1]}</button>`).join('')}</div>`;
+    const PS = [['week', 'Цей тиждень'], ['month', 'Цей місяць'], ['prev', 'Мин. місяць'], ['season', 'Сезон'], ['year', 'Рік (вер–сер)'], ['custom', 'Свій']];
+    let h = `<div class="per">${PS.map((p) => `<button type="button" class="per-c${p[0] === o.period ? ' on' : ''}" data-a="statsPeriod" data-s="${scr}" data-p="${p[0]}">${p[1]}</button>`).join('')}</div>`;
+    if (o.period === 'season') h += `<div class="per">${SEASONS.slice().sort((a, b) => (seasonRange(a[0]).from < seasonRange(b[0]).from ? 1 : -1)).map((x) => { const r = seasonRange(x[0]); return `<button type="button" class="per-c${(o.season || curSeason()) === x[0] ? ' on' : ''}" data-a="statsSeason" data-s="${scr}" data-v="${x[0]}">${esc(r.label)}</button>`; }).join('')}</div>`;
     if (o.period === 'custom') h += `<div class="row" style="gap:8px;align-items:flex-end"><label class="f grow"><span>З</span><input class="in" type="date" data-bind="${scr}.from" value="${esc(o.from)}" max="${ymd(new Date())}"></label>
       <label class="f grow"><span>По</span><input class="in" type="date" data-bind="${scr}.to" value="${esc(o.to)}" max="${ymd(new Date())}"></label>
       <button type="button" class="btn sm" style="min-height:44px" data-a="periodApply" data-s="${scr}">Показати</button></div>`;
@@ -1660,7 +1754,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   async function loadMyStats() {
     const P = S.myStatsP || 'all';
     try { S.myStats = await api('myStats', { period: P }); if (P === 'all') achCelebrate(S.myStats); } catch (e) { toast(e.message, 'error'); }
-    if (S.screen === 'mystats') render();
+    if (S.screen === 'mystats' || (S.screen === 'stats' && S.stats.cat === 'my')) render();
   }
   async function loadAch() {
     try { S.achD = await api('myStats', { period: 'all' }); achCelebrate(S.achD); } catch (e) { toast(e.message, 'error'); }
@@ -1672,6 +1766,10 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     h += `<div class="seg">${MS_P.map((p) => `<button type="button" class="${p[0] === P ? 'on' : ''}" data-a="msPeriod" data-p="${p[0]}">${p[1]}</button>`).join('')}</div>`;
     const d = S.myStats;
     if (!d) return h + loading();
+    return h + myStatsBody(d);
+  };
+  function myStatsBody(d) {
+    let h = '';
     const k = d.kpi;
     const tile = (v, l, cls) => `<div class="card ms-k${cls ? ' ' + cls : ''}"><b>${v}</b><span class="small muted">${l}</span></div>`;
     h += `<div class="grid2">${tile(k.clubs, 'клубів відвідано')}${tile(k.mgs, 'малих груп')}${tile(fmtNum(k.kr), 'годин контактної роботи')}${tile(k.known, 'імен у «Знаних»')}</div>`;
@@ -1682,7 +1780,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     h += `<button type="button" class="banner" data-a="tabGo" data-s="ach"><span class="ms-fire" style="font-size:26px">🏅</span><span class="grow"><b>Ачівки · ${done} з ${d.ach.length}</b><br><span class="small muted">нагороди за служіння — окремий розділ</span></span>${icon('chev')}</button>`;
     h += '<div class="xs muted" style="text-align:center">Клуби рахуються з твоїх відміток і з відміток присутності у звіті клубу. Малі групи й КР — з твоїх звітів і відміток тижня.</div>';
     return h;
-  };
+  }
   VIEWS.ach = function () {
     let h = header('Ачівки', first() + ' · нагороди за служіння');
     const d = S.achD;
@@ -1785,7 +1883,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   async function loadDirs() {
     const D = S.dirs;
     D.loading = true; render();
-    try { D.data = await api('dirStats', { units: (S.pick.dirs || { keys: [] }).keys, period: D.period, from: D.from, to: D.to }); } catch (e) { toast(e.message); }
+    try { D.data = await api('dirStats', Object.assign({ units: (S.pick.dirs || { keys: [] }).keys }, periodParams(D))); } catch (e) { toast(e.message); }
     D.loading = false;
     if (S.screen === 'dirs') render();
   }
@@ -2596,6 +2694,15 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (!pool.length) return;
     B.pick = pool[Math.floor(Math.random() * pool.length)]; haptic('light'); const y = window.scrollY; render(); window.scrollTo(0, y);
   };
+  A.bankSel = (d) => { const B = S.bank; B.sel = B.sel || {}; if (B.sel[d.k]) delete B.sel[d.k]; else B.sel[d.k] = 1; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.bankSelNone = () => { S.bank.sel = {}; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.bankDel = async (d, el) => {
+    const B = S.bank, keys = Object.keys(B.sel || {});
+    if (!keys.length) return;
+    if (!(await confirmAsk('Видалити з банку ідей ' + plural(keys.length, 'ідею', 'ідеї', 'ідей') + '? Їх більше ніхто не побачить.'))) return;
+    el.disabled = true;
+    try { await api('ideaBankDel', { keys: keys }); B.sel = {}; B.pick = null; toast('Видалено з банку', 'success'); await loadBank(); } catch (e) { toast(e.message, 'error'); el.disabled = false; }
+  };
   A.bankTag = (d) => { S.bank.tag = d.v; S.bank.more = 0; const y = window.scrollY; render(); window.scrollTo(0, y); };
   A.bankMore = () => { S.bank.more = (S.bank.more || 40) + 40; const y = window.scrollY; render(); window.scrollTo(0, y); };
   A.bankQ = (d, el) => {
@@ -2958,8 +3065,14 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
 
   // статистика
   A.statsScope = (d, el) => { S.stats.scope = el.value; loadStats(); };
-  A.statsCat = (d) => { S.stats.cat = d.c; loadStats(); };
-  A.statsReload = () => { S.statsMem = {}; loadStats(); };
+  A.recentT = (d) => { S.stats.recentT = d.v; S.stats.recentAll = false; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.statsCat = (d) => {
+    if (d.c === 'my') { S.stats.cat = 'my'; render(); loadMyStats(); return; }
+    S.stats.cat = d.c; loadStats();
+  };
+  // вибір у рядках регіон / ерія / команда
+  A.pkRow = (d) => { setPick('stats', d.k); onPick('stats'); };
+  A.statsReload = () => { S.statsMem = {}; if (S.stats.cat === 'my') loadMyStats(); else loadStats(); };
   A.statsPeriod = (d) => {
     const o = d.s === 'dirs' ? S.dirs : S.stats;
     o.period = d.p;
@@ -2970,6 +3083,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     }
     if (d.s === 'dirs') loadDirs(); else loadStats();
   };
+  A.statsSeason = (d) => { const o = d.s === 'dirs' ? S.dirs : S.stats; o.season = d.v; if (d.s === 'dirs') loadDirs(); else loadStats(); };
   A.periodApply = (d) => {
     const o = d.s === 'dirs' ? S.dirs : S.stats;
     if (!o.from || !o.to) return toast('Вкажи обидві дати');

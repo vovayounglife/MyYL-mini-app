@@ -1267,6 +1267,23 @@ ok(r.ok && !r.data.recent.length, 'статистика: офіс по Укра�
   r = await as(VOVA, '999999', 'me'); ok(!r.ok && r.error === 'act_as', 'переглянути як: невідома людина');
   r = await as(VOVA, '5', 'actAsFind', { q: 'кап' }); ok(!r.ok, 'переглянути як: зсередини режиму пошук недоступний');
 }
+
+{
+  const o = await api(CAP, 'stats', { units: ['t:' + capTeam.id], cat: 'overview', period: 'custom', from: '2026-09-01', to: '2026-12-31' });
+  const keys = (o.data.sections || []).map((x) => x.key);
+  ok(o.ok && keys.indexOf('club') >= 0 && keys.indexOf('mg') >= 0 && keys.indexOf('known') >= 0 && keys.indexOf('overview') < 0 && o.data.sections.every((x) => x.kpis.length && Array.isArray(x.bars)), 'огляд: коротко по кожному розділу (' + keys.join(', ') + ')');
+}
+
+{
+  let b = await api(VOVA, 'ideaBank', {});
+  const it = b.data.items[0], n = b.data.items.length;
+  ok(b.data.canDel && it && it.key, 'банк ідей: власник може прибирати');
+  r = await api(CAP, 'ideaBankDel', { keys: [it.key] }); ok(!r.ok, 'банк ідей: іншим прибирати не можна');
+  ok(!(await api(CAP, 'ideaBank', {})).data.canDel, 'банк ідей: у капітана немає галочок');
+  r = await api(VOVA, 'ideaBankDel', { keys: [it.key] });
+  b = await api(CAP, 'ideaBank', {});
+  ok(r.ok && b.data.items.length === n - 1 && !b.data.items.some((x) => x.key === it.key), 'банк ідей: вибране прибрано для всіх');
+}
 console.log(fails ? '\n' + fails + ' FAILED' : '\nALL OK');
 // cron at 9:05 Kyiv today, weekly reminder set to today 9h
 const DAYS = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];

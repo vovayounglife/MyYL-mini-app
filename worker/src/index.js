@@ -156,7 +156,7 @@ function bad_(msg) { throw new ApiError('bad_request', msg); }
 const NEEDS = {
   me: { log: 'week', events: true, tp: true, ck: true, bugCount: true, lastClubs: true, plans: 'open' },
   clubPage: { log: 'week', clubs: true, plans: 'team', ideas: true }, clubPlanSave: { clubs: true, plans: 'team' }, clubPlanDone: { log: 'week', ck: true, clubs: true, plans: 'team' },
-  clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true }, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
+  clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true }, ideaBankDel: {}, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
   saveReport: { log: 'week', ck: true }, knownList: { known: true }, knownSave: { known: true }, knownArchive: { known: true }, knownBulk: { known: true }, knownStage: { known: true },
   teamMembers: {}, financeGet: { finance: true }, financeSave: { finance: true },
   finTx: { finance: true, ftx: true }, finTxAdd: { finance: true, ftx: true }, finTxDelete: { finance: true, ftx: true },
@@ -2885,6 +2885,14 @@ API.stats = function (c0, d) {
   const cats = statCats_(c, scope);
   const cat = cats.some((x) => x.key === d.cat) ? d.cat : cats[0].key;
   const out = computeStats_(c, scope, cat, d.period || 'month', cats, scopes, customRange_(d));
+  // «Огляд»: коротко по кожному розділу підряд — для вибраних команд і періоду
+  if (cat === 'overview') {
+    out.sections = cats.filter((x) => x.key !== 'overview').map((x) => {
+      const o = computeStats_(c, scope, x.key, d.period || 'month', cats, scopes, customRange_(d));
+      const bars = (o.chart && o.chart.bars) || [];
+      return { key: x.key, label: x.label, kpis: (o.kpis || []).slice(0, 4), bars: bars.map((b) => b.v), barLabel: o.chart ? o.chart.title : '', trend: o.trend ? { from: o.trend.from, to: o.trend.to, delta: o.trend.delta } : null };
+    });
+  }
   // «Останні внесені»: свіжі записи (клуб, МГ, КР) у вибраній ланці
   {
     const ids = {}; scopeTeamIds_(scope).forEach((id) => { ids[id] = true; });
@@ -3155,8 +3163,22 @@ API.ideaBank = function (c) {
     if (x) { x.pick = true; if (desc.length > x.desc.length) x.desc = desc; return; }
     by[k] = { cat: cat, text: text, desc: desc, team: '', date: '', teams: [], pick: true, order: i };
   });
-  const items = Object.keys(by).map((k) => by[k]).sort((a, b) => b.teams.length - a.teams.length || (a.order != null && b.order != null ? a.order - b.order : 0) || (a.date < b.date ? 1 : -1));
-  return { cats: BANK_CATS, items: items };
+  // прибране власником застосунку не показуємо
+  const hid = {};
+  bankHidden_().forEach((k) => { hid[k] = true; });
+  const items = Object.keys(by).filter((k) => !hid[k]).map((k) => Object.assign(by[k], { key: k })).sort((a, b) => b.teams.length - a.teams.length || (a.order != null && b.order != null ? a.order - b.order : 0) || (a.date < b.date ? 1 : -1));
+  return { cats: BANK_CATS, items: items, canDel: isSuper_(c) && !c.actor };
+};
+function bankHidden_() { try { return JSON.parse(S.setting('BANK_HIDE') || '[]'); } catch (e) { return []; } }
+// лише власник: прибрати вибрані ідеї з банку
+API.ideaBankDel = function (c, d) {
+  if (!isSuper_(c) || c.actor) deny_();
+  const keys = (Array.isArray(d.keys) ? d.keys : []).map(String).filter((k) => /^[a-z]+\|/.test(k)).slice(0, 500);
+  if (!keys.length) bad_('Нічого не вибрано.');
+  const L = uniq_(bankHidden_().concat(keys)).slice(-5000);
+  S.b.settings.BANK_HIDE = JSON.stringify(L);
+  S.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['BANK_HIDE', S.b.settings.BANK_HIDE], true);
+  return { hidden: keys.length };
 };
 function canClubFix_(c, teamId) {
   return isSuper_(c) || clubTeams_(c).indexOf(teamId) >= 0 || c.roles.some((r) => (r.key === 'AREA_DIRECTOR' || r.key === 'AREA_ADMIN') && covers_(r, 'team', teamId));
