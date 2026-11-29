@@ -638,6 +638,7 @@ function insertRole_(row) {
   S.run('INSERT INTO roles (id, tg_id, name, role_key, level, unit_id, status, decided_by, requested, decided, title) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
     [row.id, row.tgId, row.name, row.key, row.level, row.unitId, row.status, row.decidedBy || '', row.requested || nowIso(), row.decided || '', row.title || ''], true);
   S.b.roles.push(roleFromRow({ id: row.id, tg_id: row.tgId, name: row.name, role_key: row.key, unit_id: row.unitId, status: row.status, requested: row.requested || nowIso(), title: row.title || '' }));
+  if (row.status === ST.ACTIVE && row.level === 'team') dataFollow_(row.tgId, '');
 }
 // ── архів видалень: усе, що прибирають у застосунку, лишається копією в таблиці trash ──
 // переглядає лише власник застосунку (у «Ще»), а скрипт на Диску копіює в таблицю «🗑 Архів видалень»
@@ -653,6 +654,28 @@ function trash_(c, cat, title, data, extra) {
 function setRoleStatus_(r, status, by) {
   S.run('UPDATE roles SET status = ?, decided_by = ?, decided = ? WHERE id = ?', [status, by || '', nowIso(), r.id], true);
   r.status = status;
+  if (r.level === 'team' && (status === ST.ACTIVE || status === ST.REMOVED)) dataFollow_(r.tgId, status === ST.REMOVED ? r.unitId : '');
+}
+// Особиста статистика (малі групи, КР, знані) іде за людиною.
+// Прибрали з команди — дані лишаються з нею (поза командою); додали в іншу команду — переходять туди.
+function dataFollow_(tgId, oldTeam) {
+  if (!isReal_(tgId)) return;
+  const st = loadStruct_();
+  const act = loadRoles_().filter((r) => r.tgId === tgId && r.status === ST.ACTIVE && r.level === 'team' && st.team[r.unitId]).sort((a, b) => a.rank - b.rank);
+  const teams = uniq_(act.map((r) => r.unitId)), to = teams[0] || '';
+  const area = to ? st.team[to].areaId : '', reg = to ? ((st.area[area] || {}).regionId || '') : '';
+  const now = nowIso(), touched = [];
+  if (oldTeam && teams.indexOf(oldTeam) < 0) {
+    S.run("UPDATE reports SET team_id = ?, area_id = ?, region_id = ?, prev_team = ? WHERE author_id = ? AND team_id = ? AND type IN ('mg', 'kr')", [to, area, reg, to ? '' : oldTeam, tgId, oldTeam]);
+    S.run('UPDATE known SET team_id = ?, prev_team = ?, updated = ? WHERE author_id = ? AND team_id = ?', [to, to ? '' : oldTeam, now, tgId, oldTeam]);
+    touched.push(oldTeam);
+  }
+  if (to) {
+    S.run("UPDATE reports SET team_id = ?, area_id = ?, region_id = ?, prev_team = '' WHERE author_id = ? AND team_id = '' AND COALESCE(prev_team, '') <> '' AND type IN ('mg', 'kr')", [to, area, reg, tgId]);
+    S.run("UPDATE known SET team_id = ?, prev_team = '', updated = ? WHERE author_id = ? AND team_id = '' AND COALESCE(prev_team, '') <> ''", [to, now, tgId]);
+    touched.push(to);
+  }
+  touched.forEach((t) => refreshKnownCount_(t));
 }
 function savePerson_(c, d) {
   const p = getPerson_(c.id);

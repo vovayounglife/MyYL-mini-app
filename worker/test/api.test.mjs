@@ -1309,6 +1309,29 @@ ok(r.ok && !r.data.recent.length, 'статистика: офіс по Укра�
   ok(bt.data.list.length && bt.data.list.every((x) => x.kind === 'task'), 'адмінка: фільтр за видом');
 }
 function uniqK(a) { return [...new Set(a)].join(', '); }
+
+// ── статистика йде за людиною ──
+{
+  const nt = (await api(VOVA, 'teamSave', { areaId: 'a1', name: 'Нова команда Лідера' })).data;
+  const ntId = nt.id || (nt.team && nt.team.id);
+  await api(LEAD, 'knownSave', { teamId: capTeam.id, item: { name: 'Тест Перехід' } });
+  await api(LEAD, 'saveReport', { type: 'mg', teamId: capTeam.id, mode: 'week', teens: 7, topic: 'Перехід' });
+  const myBefore = (await api(LEAD, 'myStats', { period: 'all' })).data.kpi;
+  const ids = (await api(LEAD, 'me')).data.roles.filter((x) => x.unitId === capTeam.id && x.status === 'активна').map((x) => x.id);
+  r = await api(CAP, 'memberRemove', { roleIds: ids });
+  const capKnown = (await api(CAP, 'knownList', { teamId: capTeam.id })).data.map((x) => x.name);
+  const myAfter = (await api(LEAD, 'myStats', { period: 'all' })).data.kpi;
+  ok(r.ok && capKnown.indexOf('Тест Перехід') < 0 && JSON.stringify(myAfter) === JSON.stringify(myBefore), 'видалили з команди: доступ і дані йдуть з людиною, її статистика ціла');
+  // лідер ще в іншій команді — дані пішли туди; прибираємо й звідти, тоді дані лишаються лише з людиною
+  const other = (await api(LEAD, 'me')).data.roles.filter((x) => x.level === 'team' && x.status === 'активна');
+  const otherKnown = other.length ? (await api(VOVA, 'knownList', { teamId: other[0].unitId })).data.map((x) => x.name) : [];
+  ok(!other.length || otherKnown.indexOf('Тест Перехід') >= 0, 'людина ще в іншій команді — її знані перейшли туди');
+  if (other.length) await api(VOVA, 'memberRemove', { roleIds: other.map((x) => x.id) });
+  r = await api(VOVA, 'roleGrant', { tgId: '5', key: 'LEADER', unit: 't:' + ntId });
+  const newKnown = (await api(VOVA, 'knownList', { teamId: ntId })).data.map((x) => x.name);
+  const st = await api(VOVA, 'stats', { units: ['t:' + ntId], cat: 'mg', period: 'custom', from: '2020-01-01', to: '2030-01-01' });
+  ok(r.ok && newKnown.indexOf('Тест Перехід') >= 0 && st.ok && Number(st.data.kpis[0].v) >= 1, 'нова команда: уся статистика людини перейшла туди (' + newKnown.length + ' знаних, МГ ' + (st.data && st.data.kpis[0].v) + ')');
+}
 console.log(fails ? '\n' + fails + ' FAILED' : '\nALL OK');
 // cron at 9:05 Kyiv today, weekly reminder set to today 9h
 const DAYS = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
