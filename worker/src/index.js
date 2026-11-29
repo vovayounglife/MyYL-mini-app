@@ -163,7 +163,7 @@ const NEEDS = {
   events: { events: true }, eventSave: { events: true }, eventDelete: { events: true }, rsvp: { events: true },
   structureTree: {}, roleTitle: {}, areaSave: {}, teamSave: {}, teamDelete: { usage: true }, stats: { log: 'stats', clubs: true }, clubEdit: { clubs: true }, clubDelete: { clubs: true }, dupes: {}, dupMerge: {}, dupSkip: {}, clubPick: {}, bugSend: {}, bugs: { bugs: true }, bugDone: { bugs: true }, nudge: { log: 'week' },
   memberAdd: {}, memberRemove: {}, claimFind: {},
-  myylTree: {}, broadcastInfo: { bc: true }, broadcast: {}, report: { log: 'report', known: true }, knownExport: { known: true },
+  myylTree: {}, broadcastInfo: { bc: true }, bcAll: { bc: true }, broadcast: {}, report: { log: 'report', known: true }, knownExport: { known: true },
   dirStats: { log: 'stats' }, installStats: {}, photoSet: {}, photoPref: {}, homeSet: {},
   resList: { res: true }, resSave: { res: true }, resDecide: { res: true }, resDelete: { res: true },
   audCount: {}, permsGet: {}, permSet: {}, permReset: {}, tasks: { tp: true }, taskSave: { tp: true }, taskStatus: { tp: true }, taskClose: { tp: true }, taskDelete: { tp: true }, taskNudge: { tp: true },
@@ -463,7 +463,7 @@ class Store {
   }
   async loadBroadcasts() {
     const [h, q] = await this.db.batch([
-      this.db.prepare('SELECT * FROM broadcasts ORDER BY created DESC LIMIT 200'),
+      this.db.prepare('SELECT * FROM broadcasts ORDER BY created DESC LIMIT 500'),
       this.db.prepare('SELECT COUNT(*) AS n FROM outbox'),
     ]);
     this.broadcasts = h.results || [];
@@ -2398,12 +2398,19 @@ function bcRecipients_(c, d) {
   return { ids: ids, label: a.label, units: units };
 }
 
+// журнал усіх масових повідомлень бота: хто, коли, кому, текст
+const BC_KINDS = { bc: 'Розсилка', bot: 'Від імені бота', auto: 'Автоматично', task: 'Задача', poll: 'Опитування' };
+function bcLog_(kind, text, audience, count, c) {
+  if (!count) return;
+  S.run('INSERT INTO broadcasts (id, text, audience, count, author, created, author_id, kind) VALUES (?,?,?,?,?,?,?,?)',
+    [uid_(), String(text || '').slice(0, 4000), audience || '', count, c ? (c.actor ? c.name + ' (через власника)' : c.name) : 'Бот MyYL', nowIso(), c ? c.id : '', kind]);
+}
 API.broadcastInfo = function (c, d) {
   if (!canBroadcast_(c)) deny_();
   const r = bcRecipients_(c, d || {});
   return {
     count: r.ids.length, label: r.label, isSuper: isSuper_(c),
-    history: (S.broadcasts || []).filter((b) => isSuper_(c) || b.author_id === c.id).slice(0, 5).map((b) => ({ text: b.text, audience: b.audience, count: b.count, created: b.created, author: b.author })),
+    history: (S.broadcasts || []).filter((b) => (!b.kind || b.kind === 'bc' || b.kind === 'bot') && (isSuper_(c) || b.author_id === c.id)).slice(0, 5).map((b) => ({ text: b.text, audience: b.audience, count: b.count, created: b.created, author: b.author })),
     queued: S.queued || 0,
   };
 };
@@ -2423,7 +2430,7 @@ API.broadcast = function (c, d) {
     if (d.button === false) S.send(id, body);
     else sendApp_(id, body, 'Відкрити Young Life');
   });
-  S.run('INSERT INTO broadcasts (id, text, audience, count, author, created, author_id) VALUES (?,?,?,?,?,?,?)', [uid_(), text, r.label, r.ids.length, c.name, nowIso(), c.id]);
+  bcLog_(sig == null ? 'bot' : 'bc', text, r.label, r.ids.length, c);
   return { sent: r.ids.length, audience: r.label };
 };
 
@@ -2498,7 +2505,7 @@ API.taskSave = function (c, d) {
   S.tasks.push(t);
   a.ids.forEach((id) => S.taskPeople.push({ taskId: t.id, tgId: id, name: '', status: 'todo', note: '', updated: '' }));
   const text = '✅ <b>Нова задача</b> від ' + authorLine_(c, t.units) + '\n\n<b>' + esc_(t.title) + '</b>' + (t.due ? '\nТермін: ' + fmtDue_(t.due) : '') + (t.desc ? '\n\n' + esc_(t.desc.slice(0, 1500)) : '');
-  if (!d.self) a.ids.filter((id) => wants_(id, 'tasks')).forEach((id) => sendApp_(id, text, 'Відкрити задачу', 'tasks'));
+  if (!d.self) { const to = a.ids.filter((id) => wants_(id, 'tasks')); to.forEach((id) => sendApp_(id, text, 'Відкрити задачу', 'tasks')); bcLog_('task', 'Нова задача: ' + t.title + (t.due ? ' · термін ' + t.due : '') + (t.desc ? '\n\n' + t.desc : ''), t.audience || a.label, to.length, c); }
   return { id: t.id, count: a.ids.length };
 };
 API.taskStatus = function (c, d) {
@@ -2539,6 +2546,7 @@ API.taskNudge = function (c, d) {
   if (!t || !oversees_(c, t)) deny_();
   const ids = S.taskPeople.filter((x) => x.taskId === t.id && x.status !== 'done').map((x) => x.tgId).filter((id) => wants_(id, 'tasks'));
   ids.forEach((id) => sendApp_(id, '⏰ <b>Нагадування про задачу</b> від ' + authorLine_(c, t.units) + '\n\n<b>' + esc_(t.title) + '</b>' + (t.due ? '\nТермін: ' + fmtDue_(t.due) : ''), 'Відкрити задачу', 'tasks'));
+  bcLog_('task', 'Нагадування про задачу: ' + t.title, 'хто ще не виконав', ids.length, c);
   return { sent: ids.length };
 };
 
@@ -2576,7 +2584,8 @@ API.pollSave = function (c, d) {
     [p.id, p.question, JSON.stringify(p.options), p.multi ? 1 : 0, p.open ? 1 : 0, p.units.join(','), p.roles.join(','), p.audience, p.people.join(','), p.authorId, p.author, p.authorRank, p.created, '']);
   S.polls.push(p);
   const text = '📊 <b>Опитування</b> від ' + authorLine_(c, p.units) + '\n\n<b>' + esc_(q) + '</b>\n' + opts.map((x) => '• ' + esc_(x)).join('\n');
-  a.ids.filter((id) => wants_(id, 'tasks')).forEach((id) => sendApp_(id, text, 'Проголосувати', 'polls'));
+  const pto = a.ids.filter((id) => wants_(id, 'tasks')); pto.forEach((id) => sendApp_(id, text, 'Проголосувати', 'polls'));
+  bcLog_('poll', 'Опитування: ' + q + '\n' + opts.map((x) => '• ' + x).join('\n'), a.label, pto.length, c);
   return { id: p.id, count: a.ids.length };
 };
 API.pollVote = function (c, d) {
@@ -3208,6 +3217,12 @@ API.ideaBank = function (c) {
 };
 function bankHidden_() { try { return JSON.parse(S.setting('BANK_HIDE') || '[]'); } catch (e) { return []; } }
 // лише власник: прибрати вибрані ідеї з банку
+API.bcAll = function (c, d) {
+  if (!isSuper_(c) || c.actor) deny_();
+  const k = str_(d.kind);
+  const L = (S.broadcasts || []).map((b) => Object.assign({}, b, { kind: b.kind || (b.author_id ? 'bc' : 'auto') })).filter((b) => !k || b.kind === k);
+  return { kinds: Object.keys(BC_KINDS).map((x) => ({ key: x, label: BC_KINDS[x] })), list: L.slice(0, 300).map((b) => ({ id: b.id, kind: b.kind, text: b.text, audience: b.audience, count: b.count, author: b.author, created: b.created })) };
+};
 API.trashList = function (c, d) {
   if (!isSuper_(c) || c.actor) deny_();
   const st = loadStruct_(), cnt = {};
@@ -3843,6 +3858,7 @@ async function drainOutbox(env, n) {
 
 function weeklyReminder() {
   const by = {};
+  let sent = 0;
   loadRoles_().filter((r) => r.status === ST.ACTIVE && r.level === 'team').forEach((r) => { (by[r.tgId] = by[r.tgId] || []).push(r); });
   Object.keys(by).forEach((id) => {
     if (!wants_(id, 'remind')) return;
@@ -3850,7 +3866,9 @@ function weeklyReminder() {
     if (!miss.length) return;
     sendApp_(id, '🔔 <b>Нагадування</b>\nЗа цей тиждень ще не заповнено:\n' + miss.map((x) => '• ' + esc_(x.label)).join('\n') +
       '\n\nЯкщо цього тижня не було — просто відміть «Не було».', 'Заповнити');
+    sent++;
   });
+  bcLog_('auto', '🔔 Нагадування: за цей тиждень ще не заповнено клуб. Якщо клубу не було — відміть «Не було».', 'хто ще не вніс клуб за тиждень', sent, null);
 }
 
 function eventReminder() {
@@ -3859,9 +3877,11 @@ function eventReminder() {
   days.forEach((n) => {
     const day = addDaysKey_(today, n);
     [].concat.apply([], loadEvents_().map((s0) => repeatDates_(s0, day, day).map((dd) => occurrence_(s0, dd)))).forEach((e) => {
-      S.rsvp.filter((r) => r.eventId === e.id && wants_(r.tgId, 'events')).forEach((r) => {
+      const to = S.rsvp.filter((r) => r.eventId === e.id && wants_(r.tgId, 'events'));
+      to.forEach((r) => {
         sendApp_(r.tgId, '📅 ' + (n === 1 ? 'Завтра' : 'Через ' + n + ' дні') + ': <b>' + esc_(e.title) + '</b>\n' + esc_([e.time, e.place].filter(Boolean).join(' · ')), 'Деталі', 'calendar');
       });
+      bcLog_('auto', '📅 ' + (n === 1 ? 'Завтра' : 'Через ' + n + ' дні') + ': ' + e.title + ([e.time, e.place].filter(Boolean).length ? '\n' + [e.time, e.place].filter(Boolean).join(' · ') : ''), 'хто натиснув «Йду» на подію', to.length, null);
     });
   });
 }

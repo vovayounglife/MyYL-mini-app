@@ -326,6 +326,7 @@
     if (screen === 'mystats') loadMyStats();
     if (screen === 'ach') loadAch();
     if (screen === 'bugs') loadBugs();
+    if (screen === 'bcAll') { S.bcAllV = S.bcAllV || { kind: '' }; loadBcAll(); }
     if (screen === 'trash') { S.trashV = S.trashV || { cat: '' }; loadTrash(); }
     if (screen === 'clubIdeas' && !S.club.data) loadClub();
     if (screen === 'club') { S.club.pick = null; if (!S.club.dirty || !S.club.data) loadClub(); }
@@ -1819,6 +1820,27 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       <button type="button" class="btn" data-a="bugSend"${B.busy ? ' disabled' : ''}>${icon('send', 18)} Надіслати</button></div>`;
   };
   async function loadBugs() { try { S.bugsD = await api('bugs'); } catch (e) { toast(e.message, 'error'); } if (S.screen === 'bugs') render(); }
+  // ───────────── УСІ РОЗСИЛКИ (лише власник) ─────────────
+  async function loadBcAll() {
+    const B = S.bcAllV = S.bcAllV || { kind: '' };
+    try { B.data = await api('bcAll', { kind: B.kind }); } catch (e) { toast(e.message, 'error'); }
+    if (S.screen === 'bcAll') render();
+  }
+  VIEWS.bcAll = function () {
+    const B = S.bcAllV || {}, d = B.data;
+    let h = header('Усі розсилки', 'хто, коли, кому й що надсилав бот');
+    if (!d) return h + loading();
+    h += `<div class="per"><button type="button" class="per-c${!B.kind ? ' on' : ''}" data-a="bcKind" data-v="">Усі</button>${d.kinds.map((k) => `<button type="button" class="per-c${B.kind === k.key ? ' on' : ''}" data-a="bcKind" data-v="${k.key}">${esc(k.label)}</button>`).join('')}</div>`;
+    if (!d.list.length) return h + '<div class="empty">Ще нічого не надсилали.</div>';
+    const lab = {}; d.kinds.forEach((k) => { lab[k.key] = k.label; });
+    const when = (iso) => { const t = new Date(iso); return isNaN(t) ? iso : fmtDay(ymd(t)) + ' ' + t.getFullYear() + ', ' + pad(t.getHours()) + ':' + pad(t.getMinutes()); };
+    h += d.list.map((x) => { const long = x.text.length > 280, open = B.open === x.id;
+      return `<div class="card col" style="gap:6px"><div class="row between" style="gap:8px;align-items:flex-start"><span><b>${esc(x.author)}</b><br><span class="xs muted">${esc(when(x.created))}</span></span><span class="tag">${esc(lab[x.kind] || x.kind)}</span></div>
+        <div class="small" style="white-space:pre-line">${esc(long && !open ? x.text.slice(0, 280) + '…' : x.text)}</div>
+        ${long ? `<button type="button" class="link-btn xs" style="align-self:flex-start" data-a="bcOpen" data-id="${esc(x.id)}">${open ? 'Згорнути' : 'Показати повністю'}</button>` : ''}
+        <div class="xs muted">👥 ${esc(x.audience || '—')} · ${plural(x.count, 'людина', 'людини', 'людей')}</div></div>`; }).join('');
+    return h;
+  };
   // ───────────── АРХІВ ВИДАЛЕНЬ (лише власник) ─────────────
   async function loadTrash(more) {
     const T = S.trashV = S.trashV || { cat: '' };
@@ -2287,19 +2309,25 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     // 5. застосунок
     const app = [{ k: 'install', label: IS_INSTALLED ? 'Застосунок MyYL' : 'Додати на головний екран', sub: IS_INSTALLED ? 'встановлено ✓' : (S.homeSt === 'added' ? 'іконку додано ✓' : 'іконка YL на телефоні — як це зробити'), icon: 'phoneApp', ic: 'ic-teal' }];
     app.push({ k: 'bug', label: 'Повідомити про помилку', sub: 'щось не працює чи незручно — напиши', icon: 'send', ic: 'ic-coral' });
-    if (c.isSuper) app.push({ k: 'trash', label: 'Архів видалень', sub: 'усе, що прибрали в застосунку — за розділами', icon: 'doc', ic: 'ic-coral' });
-    if (c.isSuper) app.push({ k: 'bugs', label: 'Повідомлення про помилки', sub: 'що пишуть користувачі', icon: 'bell', ic: 'ic-purple', badge: me().bugsOpen });
-    return [['Особисте', mine], ['Команда', team], ['Звіти', reps.filter(has)], ['Керування', manage.filter(has)], ['Застосунок', app]];
+    // 6. адмінка — усе, що відкрите лише власнику застосунку
+    const adm = !c.isSuper || VIEW_AS ? [] : [
+      { k: 'bcAll', label: 'Усі розсилки', sub: 'хто, коли, кому й що — від людей і від імені бота', icon: 'send', ic: 'ic-coral' },
+      { k: 'trash', label: 'Архів видалень', sub: 'усе, що прибрали в застосунку — за розділами', icon: 'doc', ic: 'ic-coral' },
+      { k: 'bugs', label: 'Повідомлення про помилки', sub: 'що пишуть користувачі', icon: 'bell', ic: 'ic-purple', badge: me().bugsOpen },
+      { k: 'dupes', label: 'Можливі дублікати', sub: 'схожі імена, латиниця й кирилиця — обʼєднати чи залишити', icon: 'club', ic: 'ic-yellow' }];
+    return [['Особисте', mine], ['Команда', team], ['Звіти', reps.filter(has)], ['Керування', manage.filter(has)], ['Застосунок', app], ['🛠 Адмінка', adm]];
   }
   const moreItem = (k) => { let f = null; moreSections().forEach(([, items]) => items.forEach((m) => { if (!f && m.k === k) f = m; })); return f; };
   VIEWS.more = function () {
     const c = caps();
     const list = (items) => `<div class="card list">${items.map((m) => `<button type="button" class="li" ${m.a ? `data-a="${m.a}"` : `data-a="tabGo" data-s="${m.k}"`}><span class="ic ${m.ic}">${icon(m.icon, 18)}</span>
       <span class="grow"><span class="b" style="display:block">${esc(m.label)}</span><span class="small muted">${esc(m.sub)}</span></span>${m.badge ? `<span class="badge">${m.badge}</span>` : ''}<span class="muted">${icon('chev', 18)}</span></button>`).join('')}</div>`;
-    let h = header('Ще');
+    let h = header('Ще'), adminAt = -1;
     moreSections().forEach(([t, items]) => {
       if (items.length) h += `<div class="sec">${t}</div>` + list(items);
+      if (t === '🛠 Адмінка' && items.length) adminAt = h.length;
     });
+    const tail = h.length;
     if (ACT_AS) h += `<div class="card row view-pick"><span class="grow small"><b>🎭 Ти зараз як: ${esc((S.me && S.me.actAs && S.me.actAs.name) || ACT_AS.name)}</b><br><span class="xs muted">повний функціонал цієї людини</span></span><button type="button" class="btn sm" data-a="actExit">Повернутися до себе</button></div>`;
     else if (c.isSuper && !VIEW_AS) {
       const F = S.actFind || {};
@@ -2312,7 +2340,8 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       h += `<label class="card row view-pick"><span class="grow small"><b>👁 Відобразити як для</b><br><span class="xs muted">лише перегляд, нічого не зміниться</span></span>
         <select class="in" data-ch="viewPick" aria-label="Відобразити як для"><option value="">Себе</option>${vr.map((r) => `<option value="${r.key}"${VIEW_AS && VIEW_AS.key === r.key ? ' selected' : ''}>${esc(r.label)}</option>`).join('')}</select></label>`;
     }
-    if (c.isSuper && !VIEW_AS) h += `<button type="button" class="card row li" style="margin-top:2px" data-a="tabGo" data-s="dupes"><span class="ic ic-yellow">${icon('club', 18)}</span><span class="grow"><span class="b" style="display:block">Можливі дублікати</span><span class="small muted">схожі імена, латиниця й кирилиця — обʼєднати чи залишити</span></span><span class="muted">${icon('chev', 18)}</span></button>`;
+    // для власника «Переглянути, як» і «Відобразити як» — у блоці «Адмінка»
+    if (adminAt >= 0 && h.length > tail) { const extra = h.slice(tail); h = h.slice(0, adminAt) + extra + h.slice(adminAt, tail); }
     return h;
   };
 
@@ -3369,6 +3398,8 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     toast(parts.join(', ') || 'Нікого не додано', 'success');
     S.team.add = null; S.team.list = null; render(); loadTeam();
   };
+  A.bcKind = (d) => { S.bcAllV.kind = d.v; S.bcAllV.data = null; render(); loadBcAll(); };
+  A.bcOpen = (d) => { S.bcAllV.open = S.bcAllV.open === d.id ? null : d.id; const y = window.scrollY; render(); window.scrollTo(0, y); };
   A.trashCat = (d) => { S.trashV.cat = d.v; S.trashV.open = null; S.trashV.data = null; render(); loadTrash(); };
   A.trashOpen = (d) => { S.trashV.open = S.trashV.open === Number(d.id) ? null : Number(d.id); const y = window.scrollY; render(); window.scrollTo(0, y); };
   A.trashMore = () => loadTrash(true);
@@ -4705,7 +4736,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     ws: () => Promise.all([wsLoad(true), S.ws.open ? wsLoadCard(S.ws.open) : null, S.ws.page && !S.ws.pe ? wsLoadPage(S.ws.page) : null]),
     home: () => Promise.all([refreshMe(), loadEvents()]), more: refreshMe, calendar: loadEvents, stats: loadStats, known: () => loadKnown(true), team: loadTeam, finance: loadFin,
     requests: loadReqs, perms: loadPerms, inst: loadInst, mystats: loadMyStats, ach: loadAch, bugs: loadBugs, dupes: loadDupes, res: loadRes, dirs: loadDirs,
-    tasks: loadTasks, polls: loadPolls, myyl: loadMyyl, structure: loadTree, pending: refreshMe, bank: loadBank, trash: () => loadTrash(), club: () => (S.club.dirty ? null : loadClub()), clubIdeas: () => reloadIdeas(),
+    tasks: loadTasks, polls: loadPolls, myyl: loadMyyl, structure: loadTree, pending: refreshMe, bank: loadBank, trash: () => loadTrash(), bcAll: () => loadBcAll(), club: () => (S.club.dirty ? null : loadClub()), clubIdeas: () => reloadIdeas(),
   };
   async function pullRefresh() {
     const f = PULL_RELOAD[S.screen];

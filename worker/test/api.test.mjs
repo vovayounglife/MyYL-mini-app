@@ -1297,6 +1297,18 @@ ok(r.ok && !r.data.recent.length, 'статистика: офіс по Укра�
   a = await api(VOVA, 'trashList', { cat: 'known' });
   ok(r.ok && a.data.rows[0] && a.data.rows[0].title === 'Нова Знайома' && a.data.rows[0].by && a.data.rows.every((x) => x.cat === 'known') && /"name":"Нова Знайома"/.test(a.data.rows[0].data), 'архів видалень: знаний з усіма даними, хто й коли');
 }
+
+// ── адмінка: усі розсилки ──
+{
+  const b = await api(VOVA, 'bcAll', {});
+  const kinds = (b.data.list || []).map((x) => x.kind);
+  ok(b.ok && b.data.list.length && b.data.list.every((x) => x.author && x.created && x.text) && kinds.indexOf('task') >= 0 && kinds.indexOf('poll') >= 0 && (kinds.indexOf('bc') >= 0 || kinds.indexOf('bot') >= 0),
+    'адмінка: розсилки з автором, датою й текстом (' + uniqK(kinds) + ')');
+  r = await api(CAP, 'bcAll', {}); ok(!r.ok, 'адмінка: розсилки бачить лише власник');
+  const bt = await api(VOVA, 'bcAll', { kind: 'task' });
+  ok(bt.data.list.length && bt.data.list.every((x) => x.kind === 'task'), 'адмінка: фільтр за видом');
+}
+function uniqK(a) { return [...new Set(a)].join(', '); }
 console.log(fails ? '\n' + fails + ' FAILED' : '\nALL OK');
 // cron at 9:05 Kyiv today, weekly reminder set to today 9h
 const DAYS = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
