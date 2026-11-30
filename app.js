@@ -3925,21 +3925,28 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   }
 
   // ───── сторінки ─────
+  // блокнот — набір сторінок; сторінка — текст або посилання на зовнішній файл
+  function wsPageRow(p) {
+    const d = WD_(), n = d.pages.filter((x) => x.parent === p.id).length;
+    const meta = `${esc(fmtWhen(p.updated))}${p.updatedBy ? ' · ' + esc(String(p.updatedBy).split(/\s+/)[0]) : ''}${n ? ' · ' + plural(n, 'сторінка', 'сторінки', 'сторінок') : ''}`;
+    if (p.kind === 'link') return `<div class="li wpl"><button type="button" class="grow row" style="gap:10px;text-align:left;background:none;border:0;color:inherit;padding:0" data-a="wsOpen" data-u="${esc(p.url)}"><span class="wpi">${esc(p.icon || '🔗')}</span>
+      <span class="grow"><span class="b" style="display:block">${esc(p.title)}</span><span class="xs muted wurl">${esc(p.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))}</span></span><span class="muted">↗</span></button>
+      <button type="button" class="wx" data-a="wsPageEditId" data-id="${esc(p.id)}" aria-label="Змінити">✏️</button></div>`;
+    return `<button type="button" class="li" data-a="wsPageOpen" data-id="${esc(p.id)}"><span class="wpi">${esc(p.icon || (p.kind === 'nb' ? '📒' : '📄'))}</span>
+      <span class="grow"><span class="b" style="display:block">${esc(p.title)}</span><span class="xs muted">${p.kind === 'nb' ? 'блокнот · ' : ''}${meta}</span></span><span class="muted">${icon('chev', 18)}</span></button>`;
+  }
   function wsPagesTab() {
     const W = S.ws, d = W.data;
     const q = (W.pq || '').trim().toLowerCase();
-    const kids = (id) => d.pages.filter((p) => p.parent === id);
-    const row = (p) => { const n = kids(p.id).length; return `<button type="button" class="li" data-a="wsPageOpen" data-id="${esc(p.id)}"><span class="wpi">${esc(p.icon || '📄')}</span>
-      <span class="grow"><span class="b" style="display:block">${esc(p.title)}</span><span class="xs muted">${esc(fmtWhen(p.updated))}${p.updatedBy ? ' · ' + esc(String(p.updatedBy).split(/\s+/)[0]) : ''}${n ? ' · ' + plural(n, 'підсторінка', 'підсторінки', 'підсторінок') : ''}</span></span><span class="muted">${icon('chev', 18)}</span></button>`; };
-    let h = '<button type="button" class="btn sec2" data-a="wsPageNew">+ Нова сторінка</button>';
+    let h = `<div class="grid2"><button type="button" class="btn sm sec2" data-a="wsPageNew" data-k="nb">+ Новий блокнот</button><button type="button" class="btn sm sec2" data-a="wsPageNew">+ Нова сторінка</button></div>`;
     if (d.pages.length > 6) h += `<input class="in" type="search" placeholder="Знайти сторінку" value="${esc(W.pq)}" data-bind="ws.pq" data-live="wsPq">`;
-    const list = q ? d.pages.filter((p) => p.title.toLowerCase().indexOf(q) >= 0) : kids('');
-    if (!d.pages.length) return h + '<div class="empty">Тут будуть нотатки зустрічей, плани, інструкції й посилання на документи.<br>Сторінки можна вкладати одна в одну, як у Notion.</div>';
-    h += list.length ? `<div class="card list">${list.map(row).join('')}</div>` : '<div class="empty">Нічого не знайдено</div>';
-    if (!q) {
-      const recent = d.pages.slice().sort((a, b) => (a.updated < b.updated ? 1 : -1)).filter((p) => p.parent).slice(0, 5);
-      if (recent.length) h += `<div class="sec">Нещодавно змінені</div><div class="card list">${recent.map(row).join('')}</div>`;
-    }
+    if (!d.pages.length) return h + '<div class="empty">Блокнот — це набір сторінок: нотатки зустрічей, плани, інструкції.<br>Сторінка — це текст або одразу посилання на Google-документ, таблицю, папку чи будь-який файл.</div>';
+    if (q) { const L = d.pages.filter((p) => (p.title + ' ' + (p.url || '')).toLowerCase().indexOf(q) >= 0); return h + (L.length ? `<div class="card list">${L.map(wsPageRow).join('')}</div>` : '<div class="empty">Нічого не знайдено</div>'); }
+    const nbs = d.pages.filter((p) => p.kind === 'nb'), loose = d.pages.filter((p) => !p.parent && p.kind !== 'nb');
+    if (nbs.length) h += `<div class="sec">📒 Блокноти</div><div class="card list">${nbs.map(wsPageRow).join('')}</div>`;
+    if (loose.length) h += `<div class="sec">${nbs.length ? 'Окремі сторінки' : 'Сторінки'}</div><div class="card list">${loose.map(wsPageRow).join('')}</div>`;
+    const recent = d.pages.filter((p) => p.parent && p.kind !== 'nb').sort((a, b) => (a.updated < b.updated ? 1 : -1)).slice(0, 5);
+    if (recent.length) h += `<div class="sec">Нещодавно змінені</div><div class="card list">${recent.map(wsPageRow).join('')}</div>`;
     h += '<div class="xs muted center">Підказка: у тексті <b># Заголовок</b>, <b>- пункт</b>, <b>- [ ] чекбокс</b>, посилання на Google-документи стають кнопками</div>';
     return h;
   }
@@ -3949,23 +3956,50 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const p = P.page, d = W.data;
     let h = '';
     if (P.path.length > 1) h += `<div class="wcrumbs">${P.path.slice(0, -1).map((x) => `<button type="button" class="linkish xs" data-a="wsPageOpen" data-id="${esc(x.id)}">${esc(x.icon || '📄')} ${esc(x.title)}</button>`).join('<span class="muted xs"> / </span>')}</div>`;
-    h += header((p.icon ? p.icon + ' ' : '') + p.title, 'Змінено ' + fmtWhen(p.updated) + (p.updatedBy ? ' · ' + p.updatedBy : ''), `<button type="button" class="icon-btn" data-a="wsPageEdit" aria-label="Редагувати">✏️</button>`);
-    h += p.body ? `<div class="card wbody">${wsMd(p.body)}</div>` : '<button type="button" class="card empty" style="width:100%" data-a="wsPageEdit">Порожня сторінка — натисни, щоб писати</button>';
-    h += `<div class="sec">Підсторінки</div>${P.children.length ? `<div class="card list">${P.children.map((x) => `<button type="button" class="li" data-a="wsPageOpen" data-id="${esc(x.id)}"><span class="wpi">${esc(x.icon || '📄')}</span><span class="grow b">${esc(x.title)}</span><span class="muted">${icon('chev', 18)}</span></button>`).join('')}</div>` : ''}
-      <button type="button" class="btn sm sec2" data-a="wsPageNew" data-parent="${esc(p.id)}">+ Підсторінка</button>`;
-    if (d.me.admin || p.authorId === d.me.id) h += '<button type="button" class="btn sm ghost danger-t" data-a="wsPageDel">Видалити сторінку</button>';
+    const nb = p.kind === 'nb';
+    h += header((p.icon ? p.icon + ' ' : nb ? '📒 ' : '') + p.title, (nb ? 'Блокнот · ' : '') + 'Змінено ' + fmtWhen(p.updated) + (p.updatedBy ? ' · ' + p.updatedBy : ''), `<button type="button" class="icon-btn" data-a="wsPageEdit" aria-label="Редагувати">✏️</button>`);
+    const kidsF = d.pages.filter((x) => x.parent === p.id).sort((a, b) => a.pos - b.pos);
+    if (nb) {
+      if (p.body) h += `<div class="small muted" style="margin:0 4px">${esc(p.body)}</div>`;
+      h += `<div class="grid2"><button type="button" class="btn sm" data-a="wsPageNew" data-parent="${esc(p.id)}">+ Нова сторінка</button><button type="button" class="btn sm sec2" data-a="wsPageNew" data-parent="${esc(p.id)}" data-pk="link">🔗 Посилання</button></div>`;
+      h += kidsF.length ? `<div class="card list">${kidsF.map(wsPageRow).join('')}</div>` : '<div class="empty">Блокнот порожній. Додай сторінку з текстом або одразу посилання на файл.</div>';
+    } else {
+      h += p.body ? `<div class="card wbody">${wsMd(p.body)}</div>` : '<button type="button" class="card empty" style="width:100%" data-a="wsPageEdit">Порожня сторінка — натисни, щоб писати</button>';
+      h += `<div class="sec">Підсторінки</div>${kidsF.length ? `<div class="card list">${kidsF.map(wsPageRow).join('')}</div>` : ''}
+        <button type="button" class="btn sm sec2" data-a="wsPageNew" data-parent="${esc(p.id)}">+ Підсторінка</button>`;
+    }
+    if (d.me.admin || p.authorId === d.me.id) h += `<button type="button" class="btn sm ghost danger-t" data-a="wsPageDel">${nb ? 'Видалити блокнот' : 'Видалити сторінку'}</button>`;
     return h;
   }
   function wsPageEditView() {
     const W = S.ws, E = W.pe, d = W.data;
     const bad = E.id ? [E.id].concat((function walk(id) { return d.pages.filter((x) => x.parent === id).reduce((a, x) => a.concat([x.id], walk(x.id)), []); })(E.id)) : [];
-    let h = header(E.id ? 'Редагування' : 'Нова сторінка', E.conflict ? '' : 'Зміни бачитиме вся команда простору');
+    const nb = E.kind === 'nb', link = E.kind === 'link';
+    let h = header(E.id ? 'Редагування' : nb ? 'Новий блокнот' : 'Нова сторінка', E.conflict ? '' : 'Зміни бачитиме вся команда простору');
     if (E.conflict) h += `<div class="note small">${esc(E.conflict)}</div>`;
+    const nbs = d.pages.filter((x) => x.kind === 'nb' && x.id !== E.id);
+    if (nb) {
+      h += `<div class="card col"><div class="wicons" data-noptr>${['📒', '📓', '📔', '📕', '📗', '📘', '📙', '🗂', '🎯', '🏕', '🙏', '💡'].map((ic) => `<button type="button" class="${E.icon === ic ? 'on' : ''}" data-a="wsPageIcon" data-v="${ic}">${ic}</button>`).join('')}</div>
+        <input class="in wtitle" type="text" maxlength="200" placeholder="Назва блокнота" data-bind="ws.pe.title" value="${esc(E.title)}">
+        <textarea class="in" rows="2" maxlength="2000" data-bind="ws.pe.body" placeholder="Для чого цей блокнот (необовʼязково)">${esc(E.body)}</textarea>
+        <div class="grid2"><button type="button" class="btn" data-a="wsPageSave">${icon('check', 18)} Зберегти</button><button type="button" class="btn ghost" data-a="wsBack">Скасувати</button></div></div>`;
+      return h;
+    }
+    h += `<div class="seg"><button type="button" class="${!link ? 'on' : ''}" data-a="wsPageKind" data-v="text">📝 Текст</button><button type="button" class="${link ? 'on' : ''}" data-a="wsPageKind" data-v="link">🔗 Лінк</button></div>`;
+    const nbSel = `<label class="f"><span>Блокнот</span><select class="in" data-bind="ws.pe.parent"><option value="">— без блокнота —</option>${nbs.concat(E.parent && !nbs.some((x) => x.id === E.parent) ? d.pages.filter((x) => x.id === E.parent) : []).map((x) => `<option value="${esc(x.id)}"${x.id === E.parent ? ' selected' : ''}>${esc((x.icon || (x.kind === 'nb' ? '📒' : '📄')) + ' ' + x.title)}</option>`).join('')}</select></label>`;
+    if (link) {
+      h += `<div class="card col"><label class="f"><span>Посилання</span><input class="in" type="url" inputmode="url" placeholder="https://docs.google.com/…" data-bind="ws.pe.url" value="${esc(E.url || '')}"></label>
+        <label class="f"><span>Назва</span><input class="in" type="text" maxlength="200" placeholder="Якщо порожньо — візьму з адреси" data-bind="ws.pe.title" value="${esc(E.title)}"></label>
+        ${nbSel}<div class="xs muted">Google Документ, Таблиця, Презентація, Форма, папка на Диску чи будь-яке посилання — відкриється одним дотиком.</div>
+        <div class="grid2"><button type="button" class="btn" data-a="wsPageSave">${icon('check', 18)} Зберегти</button><button type="button" class="btn ghost" data-a="wsBack">Скасувати</button></div>
+        ${E.id && (d.me.admin || E.authorId === d.me.id) ? '<button type="button" class="btn sm ghost danger-t" data-a="wsPageDel">Видалити посилання</button>' : ''}</div>`;
+      return h;
+    }
     h += `<div class="card col"><div class="wicons" data-noptr>${WS_ICONS.map((ic) => `<button type="button" class="${E.icon === ic ? 'on' : ''}" data-a="wsPageIcon" data-v="${ic}">${ic}</button>`).join('')}</div>
       <input class="in wtitle" type="text" maxlength="200" placeholder="Назва сторінки" data-bind="ws.pe.title" value="${esc(E.title)}">
       <div class="wtool" data-noptr>${[['h', 'Заголовок'], ['li', '• Список'], ['chk', '☐ Чекбокс'], ['q', '› Примітка'], ['hr', '— Лінія'], ['link', '🔗 Посилання']].map((x) => `<button type="button" data-a="wsIns" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>
       <textarea id="wsBody" class="in wed" rows="16" maxlength="60000" data-bind="ws.pe.body" placeholder="Пиши тут. Можна вставляти посилання на Google-документи.">${esc(E.body)}</textarea>
-      <label class="f"><span>Вкладена в</span><select class="in" data-bind="ws.pe.parent"><option value="">— верхній рівень —</option>${d.pages.filter((x) => bad.indexOf(x.id) < 0).map((x) => `<option value="${esc(x.id)}"${x.id === E.parent ? ' selected' : ''}>${esc((x.icon || '📄') + ' ' + x.title)}</option>`).join('')}</select></label>
+      <label class="f"><span>Блокнот чи сторінка, куди вкласти</span><select class="in" data-bind="ws.pe.parent"><option value="">— без блокнота —</option>${d.pages.filter((x) => bad.indexOf(x.id) < 0 && x.kind !== 'link').sort((a, b) => (a.kind === 'nb' ? 0 : 1) - (b.kind === 'nb' ? 0 : 1)).map((x) => `<option value="${esc(x.id)}"${x.id === E.parent ? ' selected' : ''}>${esc((x.icon || (x.kind === 'nb' ? '📒' : '📄')) + ' ' + x.title)}</option>`).join('')}</select></label>
       <div class="grid2"><button type="button" class="btn" data-a="wsPageSave">${icon('check', 18)} Зберегти</button><button type="button" class="btn ghost" data-a="wsBack">Скасувати</button></div></div>`;
     return h;
   }
@@ -4518,8 +4552,10 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   // сторінки
   A.wsPq = () => { clearTimeout(A.wsPq.t); A.wsPq.t = setTimeout(() => { render(); const i = document.querySelector('[data-live="wsPq"]'); if (i) { i.focus(); const n = i.value.length; try { i.setSelectionRange(n, n); } catch (e) { /* ок */ } } }, 250); };
   A.wsPageOpen = (d) => { S.ws.tab = 'pages'; S.ws.page = d.id; S.ws.pd = null; S.ws.pe = null; render(); window.scrollTo(0, 0); wsLoadPage(d.id); };
-  A.wsPageNew = (d) => { S.ws.pe = { id: '', parent: d.parent || '', title: '', icon: '📄', body: '', base: '' }; render(); window.scrollTo(0, 0); };
-  A.wsPageEdit = () => { const p = S.ws.pd.page; S.ws.pe = { id: p.id, parent: p.parent, title: p.title, icon: p.icon || '📄', body: p.body, base: p.updated }; render(); };
+  A.wsPageNew = (d) => { const k = d.k === 'nb' ? 'nb' : d.pk === 'link' ? 'link' : 'text'; S.ws.pe = { id: '', kind: k, url: '', parent: k === 'nb' ? '' : d.parent || '', title: '', icon: k === 'nb' ? '📒' : k === 'link' ? '🔗' : '📄', body: '', base: '' }; render(); window.scrollTo(0, 0); };
+  A.wsPageKind = (d) => { const E = S.ws.pe; E.kind = d.v; if (d.v === 'link' && (!E.icon || E.icon === '📄')) E.icon = '🔗'; if (d.v === 'text' && E.icon === '🔗') E.icon = '📄'; render(); };
+  A.wsPageEditId = (d) => { const p = WD_().pages.find((x) => x.id === d.id); if (!p) return; S.ws.pe = { id: p.id, kind: p.kind, url: p.url || '', parent: p.parent, title: p.title, icon: p.icon || '🔗', body: '', base: p.updated, authorId: p.authorId }; render(); window.scrollTo(0, 0); };
+  A.wsPageEdit = () => { const p = S.ws.pd.page; S.ws.pe = { id: p.id, kind: p.kind || 'text', url: p.url || '', parent: p.parent, title: p.title, icon: p.icon || (p.kind === 'nb' ? '📒' : '📄'), body: p.body, base: p.updated, authorId: p.authorId }; render(); };
   A.wsPageIcon = (d) => { S.ws.pe.icon = d.v; render(); };
   A.wsIns = (d) => {
     const ta = document.getElementById('wsBody'); if (!ta) return;
@@ -4535,8 +4571,10 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.wsPageSave = async () => {
     const E = S.ws.pe;
     try {
-      const r = await api('wsPageSave', { ws: S.ws.id, id: E.id, parent: E.parent, title: E.title, icon: E.icon, body: E.body, base: E.base });
+      const r = await api('wsPageSave', { ws: S.ws.id, id: E.id, kind: E.kind || 'text', url: E.url || '', parent: E.parent, title: E.title, icon: E.icon, body: E.body, base: E.base });
       toast('Збережено', 'success');
+      // посилання не відкриваємо як сторінку — повертаємось туди, звідки додавали
+      if (r.page.kind === 'link') { S.ws.pe = null; wsLoad(true); return; }
       S.ws.pe = null; S.ws.page = r.page.id; S.ws.pd = r;
       wsLoad(true);
     } catch (e) {
@@ -4560,10 +4598,12 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     render();
   };
   A.wsPageDel = async () => {
-    const p = S.ws.pd.page, n = WD_().pages.filter((x) => x.parent === p.id).length;
-    if (!(await confirmAsk('Видалити сторінку «' + p.title + '»' + (n ? ' разом з підсторінками' : '') + '?'))) return;
+    const p = S.ws.pe && S.ws.pe.id ? WD_().pages.find((x) => x.id === S.ws.pe.id) : S.ws.pd && S.ws.pd.page;
+    if (!p) return;
+    const n = WD_().pages.filter((x) => x.parent === p.id).length;
+    if (!(await confirmAsk('Видалити ' + (p.kind === 'nb' ? 'блокнот' : p.kind === 'link' ? 'посилання' : 'сторінку') + ' «' + p.title + '»' + (n ? ' разом з ' + plural(n, 'сторінкою', 'сторінками', 'сторінками') : '') + '?'))) return;
     const r = await run(() => api('wsPageDelete', { ws: S.ws.id, id: p.id }), 'Видалено');
-    if (r) { S.ws.page = r.parent || null; S.ws.pd = null; if (r.parent) wsLoadPage(r.parent); wsLoad(true); } render();
+    if (r) { S.ws.pe = null; S.ws.page = r.parent || null; S.ws.pd = null; if (r.parent) wsLoadPage(r.parent); wsLoad(true); } render();
   };
   // стратегія
   A.wsCircle = (d) => { S.ws.circle = d.id; S.ws.cq = ''; render(); window.scrollTo(0, 0); };

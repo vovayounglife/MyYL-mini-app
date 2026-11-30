@@ -4694,7 +4694,7 @@ function wsCardRow_(r) {
 }
 function wsPageRow_(r) {
   return { id: r.id, parent: r.parent_id || '', title: r.title || '', icon: r.icon || '', pos: Number(r.pos) || 0, authorId: r.author_id || '', created: r.created || '',
-    updated: r.updated || '', updatedBy: r.updated_by || '', len: Number(r.len) || 0 };
+    updated: r.updated || '', updatedBy: r.updated_by || '', len: Number(r.len) || 0, kind: r.kind === 'nb' || r.kind === 'link' ? r.kind : 'text', url: r.url || '' };
 }
 function wsItemRow_(r) {
   return { id: r.id, circle: r.circle || '', kind: r.kind === 'goal' ? 'goal' : 'project', title: r.title || '', desc: r.descr || '', status: WS_ITEM_ST[r.status] ? r.status : 'plan',
@@ -4711,7 +4711,7 @@ Store.prototype.loadWs = async function (wsId) {
     q('SELECT * FROM ws_boards WHERE ws = ? ORDER BY pos'),
     q('SELECT * FROM ws_cols WHERE ws = ? ORDER BY pos'),
     this.db.prepare('SELECT * FROM ws_cards WHERE ws = ? AND (archived = 0 OR updated >= ?)').bind(wsId, since),
-    q('SELECT id, parent_id, title, icon, pos, author_id, created, updated, updated_by, LENGTH(body) AS len FROM ws_pages WHERE ws = ?'),
+    q('SELECT id, parent_id, title, icon, pos, author_id, created, updated, updated_by, LENGTH(body) AS len, kind, url FROM ws_pages WHERE ws = ?'),
     q('SELECT * FROM ws_items WHERE ws = ? ORDER BY pos'),
     q("SELECT k, v, updated FROM ws_kv WHERE ws = ? AND k NOT IN ('profiles', 'photos', 'analytics', 'oto')"),
     q('SELECT * FROM ws_log WHERE ws = ? ORDER BY ts DESC LIMIT 40'),
@@ -5224,18 +5224,23 @@ API.wsPageSave = function (c, d) {
     if (!W.pages.some((x) => x.id === parent)) bad_('Батьківську сторінку не знайдено.');
     if (p && (parent === p.id || wsDescendants_(p.id).indexOf(parent) >= 0)) bad_('Не можна вкласти сторінку саму в себе.');
   }
-  const title = clipN_(d.title, 200) || 'Без назви';
+  // блокнот — набір сторінок; сторінка — текст або посилання на зовнішній файл
+  const kind = d.kind === 'nb' || d.kind === 'link' ? d.kind : (p ? p.kind || 'text' : 'text');
+  const url = kind === 'link' ? wsUrl_(d.url) : '';
+  if (kind === 'link' && !url) bad_('Встав повне посилання, що починається з https://');
+  if (kind === 'nb' && parent) bad_('Блокнот не можна вкласти в іншу сторінку.');
+  const title = clipN_(d.title, 200) || (kind === 'link' ? url.replace(/^https?:\/\/(www\.)?/, '').split(/[/?#]/)[0] : 'Без назви');
   const icon = clipN_(d.icon, 8);
-  const body = clipN_(d.body, 60000);
+  const body = kind === 'text' ? clipN_(d.body, 60000) : (kind === 'nb' ? clipN_(d.body, 2000) : '');
   if (!p) {
     if (W.pages.length >= 1000) bad_('Забагато сторінок.');
-    p = { id: uid_(), parent: parent, title: title, icon: icon, pos: W.pages.filter((x) => x.parent === parent).reduce((a, x) => Math.max(a, x.pos), 0) + 1, authorId: c.id, created: now, updated: now, updatedBy: c.name, len: body.length };
+    p = { id: uid_(), parent: parent, title: title, icon: icon, pos: W.pages.filter((x) => x.parent === parent).reduce((a, x) => Math.max(a, x.pos), 0) + 1, authorId: c.id, created: now, updated: now, updatedBy: c.name, len: body.length, kind: kind, url: url };
     W.pages.push(p);
-    S.run('INSERT INTO ws_pages (id, ws, parent_id, title, icon, body, pos, author_id, created, updated, updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [p.id, W.id, p.parent, p.title, p.icon, body, p.pos, p.authorId, p.created, p.updated, p.updatedBy]);
-    wsLog_(c, 'створив(ла) сторінку «' + p.title + '»', '');
+    S.run('INSERT INTO ws_pages (id, ws, parent_id, title, icon, body, pos, author_id, created, updated, updated_by, kind, url) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [p.id, W.id, p.parent, p.title, p.icon, body, p.pos, p.authorId, p.created, p.updated, p.updatedBy, kind, url]);
+    wsLog_(c, 'створив(ла) ' + (kind === 'nb' ? 'блокнот' : kind === 'link' ? 'сторінку-посилання' : 'сторінку') + ' «' + p.title + '»', '');
   } else {
-    p.parent = parent; p.title = title; p.icon = icon; p.updated = now; p.updatedBy = c.name; p.len = body.length;
-    S.run('UPDATE ws_pages SET parent_id = ?, title = ?, icon = ?, body = ?, updated = ?, updated_by = ? WHERE id = ?', [p.parent, p.title, p.icon, body, p.updated, p.updatedBy, p.id]);
+    p.parent = parent; p.title = title; p.icon = icon; p.updated = now; p.updatedBy = c.name; p.len = body.length; p.kind = kind; p.url = url;
+    S.run('UPDATE ws_pages SET parent_id = ?, title = ?, icon = ?, body = ?, updated = ?, updated_by = ?, kind = ?, url = ? WHERE id = ?', [p.parent, p.title, p.icon, body, p.updated, p.updatedBy, kind, url, p.id]);
   }
   return { page: Object.assign({}, p, { body: body }), path: wsPath_(p.id), children: W.pages.filter((x) => x.parent === p.id).sort((a, b) => a.pos - b.pos) };
 };

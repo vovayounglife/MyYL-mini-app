@@ -210,6 +210,19 @@ ok(!r.ok && r.error === 'forbidden', 'чужу сторінку видаляє �
 r = await api(SONIA, 'wsPageDelete', { id: pg.id });
 ok(r.ok && r.data.removed === 2, 'видалено разом з підсторінками');
 
+// ── блокноти й сторінки-посилання ──
+r = await api(SONIA, 'wsPageSave', { kind: 'nb', title: 'Табір 2027', icon: '📒' });
+const nb = r.data.page;
+ok(r.ok && nb.kind === 'nb', 'блокнот створено');
+r = await api(SONIA, 'wsPageSave', { kind: 'link', parent: nb.id, url: 'https://docs.google.com/spreadsheets/d/xyz/edit', title: '' });
+ok(r.ok && r.data.page.kind === 'link' && r.data.page.url.indexOf('https://docs.google.com') === 0 && r.data.page.title === 'docs.google.com' && r.data.page.parent === nb.id, 'сторінка-посилання в блокноті (назва з адреси)');
+r = await api(SONIA, 'wsPageSave', { kind: 'link', url: 'javascript:alert(1)', title: 'x' });
+ok(!r.ok, 'посилання лише https');
+r = await api(SONIA, 'wsPageSave', { kind: 'text', parent: nb.id, title: 'План', body: '# Програма' });
+ok(r.ok && r.data.page.kind === 'text', 'текстова сторінка в блокноті');
+r = await api(SONIA, 'wsPageSave', { kind: 'nb', parent: nb.id, title: 'x' });
+ok(!r.ok, 'блокнот не вкладається');
+
 // ── стратегія ──
 r = await api(NASTIA, 'wsItemSave', { circle: 'c02', kind: 'project', title: 'Рекрутингова кампанія', status: 'doing', owner: '7' });
 ok(r.ok && r.data.item.circle === 'c02' && r.data.item.status === 'doing', 'проект у напрямку «Рекрутинг»');

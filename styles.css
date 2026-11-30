@@ -743,3 +743,5 @@ html.dark .wth { background: color-mix(in srgb, var(--dc) 30%, transparent); col
 .wchip.prio-high { background: rgba(220, 38, 38, .12); color: #b91c1c; }
 .wchip.prio-mid { background: rgba(234, 179, 8, .16); color: #92600a; }
 .wchip.prio-low { background: rgba(22, 163, 74, .12); color: #15803d; }
+.li.wpl { gap: 6px; align-items: center; }
+.wurl { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 52vw; }
