@@ -740,3 +740,6 @@ html.dark .wth { background: color-mix(in srgb, var(--dc) 30%, transparent); col
 .li.dim { opacity: .45; }
 .tr-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 10px; background: var(--soft); font-size: 12.5px; }
 .tr-row i { font-style: normal; color: var(--muted); font-size: 11px; margin-right: 4px; }
+.wchip.prio-high { background: rgba(220, 38, 38, .12); color: #b91c1c; }
+.wchip.prio-mid { background: rgba(234, 179, 8, .16); color: #92600a; }
+.wchip.prio-low { background: rgba(22, 163, 74, .12); color: #15803d; }

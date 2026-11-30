@@ -220,6 +220,14 @@ r = await api(NASTIA, 'wsStrategySave', { vision: 'x' });
 ok(!r.ok && r.error === 'forbidden', 'стратегію змінює лише той, хто керує');
 r = await api(VOVA, 'wsStrategySave', { targets: [{ k: 'leaders', l: 'лідерів', n: 2100 }, { k: 'teams', l: 'команд', n: 300 }, { k: 'staff', l: 'стафів', n: 40 }] });
 ok(r.ok && r.data.strategy.targets[0].n === 2100 && r.data.strategy.circles.length === 9, 'ціль змінено');
+r = await api(NASTIA, 'wsCardSave', { title: 'Терміново', prio: 'high' });
+ok(r.ok && r.data.prio === 'high', 'пріоритет задачі');
+r = await api(NASTIA, 'wsCardSave', { id: r.data.id, prio: 'xxx' });
+ok(r.ok && r.data.prio === '', 'невідомий пріоритет — без пріоритету');
+r = await api(NASTIA, 'wsItemSave', { id: item.id, circle: 'c02', kind: 'project', title: item.title, status: 'doing', owners: ['7', '8', '999'], people: ['1', '8'] });
+ok(r.ok && r.data.item.owners.join() === '7,8' && r.data.item.people.join() === '1' && r.data.item.owner === '7', 'проект: кілька відповідальних і люди в команді проекту');
+r = await api(NASTIA, 'wsItemSave', { kind: 'project', title: 'Без напрямку', owners: ['8'] });
+ok(r.ok && r.data.item.circle === '' && r.data.ws.items.some((x) => x.title === 'Без напрямку' && x.owners[0] === '8'), 'проект можна створити й без напрямку');
 r = await api(VOVA, 'wsItemDelete', { id: item.id });
 ok(r.ok && !r.data.cards.some((x) => x.item === item.id), 'проект видалено, задачі відвʼязано');
 

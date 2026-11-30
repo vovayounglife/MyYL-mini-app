@@ -3740,12 +3740,13 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (W.otoP) return wsOtoPersonView();
     if (W.area) return wsAreaView();
     let h = header('Робочий простір', d.name + (d.open === false ? ' · 🔒 бачиш лише ти' : ''), d.me.admin ? `<button type="button" class="icon-btn" data-a="wsMembers" aria-label="Команда простору й дані">${icon('profile', 20)}</button>` : '');
-    const tabs = [['board', 'Задачі'], ['pages', 'Сторінки'], ['strategy', 'Стратегія'], ['team', 'Команда']];
+    const tabs = [['board', 'Задачі'], ['pages', 'Сторінки'], ['strategy', 'Стратегія'], ['team', 'Команда'], ['projects', 'Проекти']];
     h += `<div class="seg wtabs" role="tablist">${tabs.map((t) => `<button type="button" role="tab" class="${W.tab === t[0] ? 'on' : ''}" data-a="wsTab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>`;
     if (W.tab === 'board') h += wsBoardTab();
     if (W.tab === 'pages') h += wsPagesTab();
     if (W.tab === 'strategy') h += wsStratTab();
     if (W.tab === 'team') h += wsTeamTab();
+    if (W.tab === 'projects') h += wsProjectsTab();
     return h;
   };
 
@@ -3753,12 +3754,15 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   function wsFiltered() {
     const W = S.ws, d = W.data, today = ymd(new Date());
     return d.cards.filter((c) => !c.archived && (W.filter !== 'mine' || c.who.indexOf(d.me.id) >= 0) && (W.filter !== 'late' || (!c.done && c.due && c.due < today)) &&
-      (W.filter !== 'none' || !c.who.length) && (!W.fcircle || c.circle === W.fcircle));
+      (W.filter !== 'none' || !c.who.length) && (W.filter !== 'high' || c.prio === 'high') && (!W.fcircle || c.circle === W.fcircle));
   }
   // моя галочка: якщо я виконавець — моя частина, інакше — уся задача
   const wsMeId = () => (WD_() && WD_().me.id) || '';
   const wsTickOn = (c) => (c.who.indexOf(wsMeId()) >= 0 ? (c.doneBy || []).indexOf(wsMeId()) >= 0 : c.done);
   const wsAvas = (c, n) => `<span class="wavas">${c.who.slice(0, n || 4).map((id) => `<span class="wav${(c.doneBy || []).indexOf(id) >= 0 ? ' ok' : ''}">${wsAva(id, 'sm')}</span>`).join('')}</span>`;
+  const WS_PRIO = [['high', 'Високий', '🔴'], ['mid', 'Середній', '🟡'], ['low', 'Низький', '🟢']];
+  const prioOf = (k) => WS_PRIO.find((p) => p[0] === k);
+  const prioRank = (c) => ({ high: 0, mid: 1, low: 2 })[c.prio] != null ? ({ high: 0, mid: 1, low: 2 })[c.prio] : 3;
   function wsCardTile(c, showCol) {
     const nc = c.check.length, dc = c.check.filter((k) => k.d).length;
     const cir = c.circle && wsCircle(c.circle);
@@ -3769,7 +3773,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       <button type="button" class="wopen" data-a="wsCardOpen" data-id="${esc(c.id)}">
       ${cir ? `<span class="wcir">${wsCircleN(c.circle)} · ${esc(cir.title)}</span>` : ''}
       <span class="wct">${esc(c.title)}</span>
-      <span class="wmeta">${c.rep ? `<span class="wchip rep">🔁 ${esc(repLabel(c.rep).toLowerCase())}</span>` : ''}${wsDue(c.due, c.done)}${part ? `<span class="wchip ok">✓ ${part}/${c.who.length}</span>` : ''}${col ? `<span class="wchip">${esc(c.archived ? 'архів' : col.title)}</span>` : ''}${nc ? `<span class="wchip${dc === nc ? ' ok' : ''}">☑ ${dc}/${nc}</span>` : ''}${c.links.length ? `<span class="wchip">🔗 ${c.links.length}</span>` : ''}${c.comments ? `<span class="wchip">💬 ${c.comments}</span>` : ''}
+      <span class="wmeta">${c.prio && !c.done ? `<span class="wchip prio-${c.prio}">${prioOf(c.prio)[2]} ${prioOf(c.prio)[1].toLowerCase()}</span>` : ''}${c.rep ? `<span class="wchip rep">🔁 ${esc(repLabel(c.rep).toLowerCase())}</span>` : ''}${wsDue(c.due, c.done)}${part ? `<span class="wchip ok">✓ ${part}/${c.who.length}</span>` : ''}${col ? `<span class="wchip">${esc(c.archived ? 'архів' : col.title)}</span>` : ''}${nc ? `<span class="wchip${dc === nc ? ' ok' : ''}">☑ ${dc}/${nc}</span>` : ''}${c.links.length ? `<span class="wchip">🔗 ${c.links.length}</span>` : ''}${c.comments ? `<span class="wchip">💬 ${c.comments}</span>` : ''}
       ${c.who.length ? wsAvas(c) : ''}</span></button></div>`;
   }
   function wsBoardTab() {
@@ -3782,7 +3786,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const lateN = d.cards.filter((c) => !c.archived && !c.done && c.due && c.due < today).length;
     h += '<button type="button" class="btn sm" data-a="wsNew">+ Нова задача</button>';
     h += `<div class="pills" data-noptr>${d.boards.map((b) => `<button type="button" class="pill${board && b.id === board.id ? ' on' : ''}" data-a="wsBoard" data-id="${esc(b.id)}">${esc(b.title)}</button>`).join('')}<button type="button" class="pill${isRep ? ' on' : ''}" data-a="wsBoard" data-id="_rep">🔁 Повторювальні${repN ? ' · ' + repN : ''}</button><button type="button" class="pill multi" data-a="wsBoardNew">+ Дошка</button></div>`;
-    h += `<div class="pills" data-noptr>${[['all', 'Усі'], ['mine', 'Мої' + (mineN ? ' · ' + mineN : '')], ['late', 'Прострочені' + (lateN ? ' · ' + lateN : '')], ['none', 'Без виконавця']].map((x) => `<button type="button" class="pill sm${W.filter === x[0] ? ' on' : ''}" data-a="wsFilter" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>`;
+    h += `<div class="pills" data-noptr>${[['all', 'Усі'], ['mine', 'Мої' + (mineN ? ' · ' + mineN : '')], ['late', 'Прострочені' + (lateN ? ' · ' + lateN : '')], ['high', '🔴 Високий'], ['none', 'Без виконавця']].map((x) => `<button type="button" class="pill sm${W.filter === x[0] ? ' on' : ''}" data-a="wsFilter" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>`;
     h += `<div class="row" style="gap:8px"><select class="in grow" style="min-height:40px" data-ch="wsFCircle" aria-label="Напрямок"><option value="">Усі напрямки</option>${d.strategy.circles.map((c, i) => `<option value="${esc(c.id)}"${W.fcircle === c.id ? ' selected' : ''}>${i + 1}. ${esc(c.title)}</option>`).join('')}</select>
       <div class="seg" style="flex:0 0 auto"><button type="button" class="${W.view === 'cols' ? 'on' : ''}" data-a="wsView" data-v="cols" aria-label="Колонки">▥</button><button type="button" class="${W.view === 'list' ? 'on' : ''}" data-a="wsView" data-v="list" aria-label="За дедлайнами">☰</button></div></div>`;
     const list = wsFiltered();
@@ -3819,7 +3823,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const open = list.filter((c) => !c.done);
     const g = [['⚠️ Прострочено', open.filter((c) => c.due && c.due < today)], ['🔥 Сьогодні й завтра', open.filter((c) => c.due && c.due >= today && daysFrom(c.due) <= 1)],
       ['🗓 Цього тижня', open.filter((c) => c.due && daysFrom(c.due) > 1 && c.due <= wk)], ['Пізніше', open.filter((c) => c.due && c.due > wk)], ['Без дедлайну', open.filter((c) => !c.due)]];
-    const h = g.filter((x) => x[1].length).map((x) => `<div class="sec">${x[0]} · ${x[1].length}</div><div class="col" style="gap:8px">${x[1].sort((a, b) => (a.due || '9').localeCompare(b.due || '9')).map((c) => wsCardTile(c, true)).join('')}</div>`).join('');
+    const h = g.filter((x) => x[1].length).map((x) => `<div class="sec">${x[0]} · ${x[1].length}</div><div class="col" style="gap:8px">${x[1].sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || prioRank(a) - prioRank(b)).map((c) => wsCardTile(c, true)).join('')}</div>`).join('');
     return h || '<div class="empty">Відкритих задач немає 🎉</div>';
   }
   function wsCardView() {
@@ -3847,6 +3851,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     h += `<div class="card col"><div class="f"><span>Хто виконує</span><div class="chips">${d.members.map((m) => `<button type="button" class="chip wwho${c.who.indexOf(m.id) >= 0 ? ' on' : ''}" data-a="wsWho" data-id="${esc(m.id)}">${wsAva(m.id, 'xs')}${esc(String(m.name).split(/\s+/)[0] || '—')}</button>`).join('')}</div></div>
       <div class="grid2"><label class="f"><span>Дедлайн</span><input class="in" type="date" value="${esc(c.due)}" data-ch="wsDueSet"></label>
       <div class="f"><span>&nbsp;</span>${c.due ? `<div class="row" style="min-height:48px;gap:6px">${wsDue(c.due, c.done)}<button type="button" class="link-btn xs" data-a="wsDueClear">прибрати</button></div>` : '<div class="xs muted" style="min-height:48px;display:flex;align-items:center">Нагадаю в боті за день, у день і якщо прострочено</div>'}</div></div>
+      <div class="f"><span>Пріоритет</span><div class="chips">${WS_PRIO.map((p) => `<button type="button" class="chip${c.prio === p[0] ? ' on' : ''}" data-a="wsPrio" data-v="${p[0]}">${p[2]} ${p[1]}</button>`).join('')}</div></div>
       <label class="f"><span>Повторювати</span><select class="in" data-ch="wsRepSet"><option value="">Не повторювати</option>${WS_REPS.map((r) => `<option value="${r[0]}"${c.rep === r[0] ? ' selected' : ''}>${r[1]}</option>`).join('')}</select></label>
       ${c.rep ? `<div class="xs muted" style="margin-top:-4px">🔁 Після виконання переноситься на наступний раз${c.repN ? ` · виконано ${plural(c.repN, 'раз', 'рази', 'разів')}, востаннє ${esc(fmtShortDay(c.repLast))}` : ''}</div>` : ''}
       <label class="f"><span>Напрямок стратегії</span><select class="in" data-ch="wsCircleSet"><option value="">—</option>${d.strategy.circles.map((k, i) => `<option value="${esc(k.id)}"${k.id === c.circle ? ' selected' : ''}>${i + 1}. ${esc(k.title)}</option>`).join('')}</select></label>
@@ -3893,6 +3898,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       <div class="f"><span>Хто виконує</span><div class="chips">${d.members.map((m) => `<button type="button" class="chip wwho${f.who.indexOf(m.id) >= 0 ? ' on' : ''}" data-a="wsNfWho" data-id="${esc(m.id)}">${wsAva(m.id, 'xs')}${m.id === d.me.id ? 'Я' : esc(String(m.name).split(/\s+/)[0] || '—')}</button>`).join('')}</div></div>
       <div class="grid2"><label class="f"><span>Дедлайн</span><input class="in" type="date" data-bind="ws.nf.due" value="${esc(f.due)}"></label>
       <label class="f"><span>Колонка</span><select class="in" data-bind="ws.nf.col">${(board ? board.cols : []).filter((k) => k.kind !== 'done').map((k) => `<option value="${esc(k.id)}"${k.id === f.col ? ' selected' : ''}>${esc(k.title)}</option>`).join('')}</select></label></div>
+      <div class="f"><span>Пріоритет</span><div class="chips">${WS_PRIO.map((p) => `<button type="button" class="chip${f.prio === p[0] ? ' on' : ''}" data-a="wsNfPrio" data-v="${p[0]}">${p[2]} ${p[1]}</button>`).join('')}</div></div>
       <label class="f"><span>Повторювати</span><select class="in" data-bind="ws.nf.rep"><option value="">Не повторювати</option>${WS_REPS.map((r) => `<option value="${r[0]}"${f.rep === r[0] ? ' selected' : ''}>${r[1]}</option>`).join('')}</select></label>
       <button type="button" class="btn" data-a="wsNfSave"${S.ws.nfBusy ? ' disabled' : ''}>${icon('send', 18)} ${f.who.some((id) => id !== d.me.id) ? 'Надіслати задачу' : 'Додати задачу'}</button>
       <div class="xs muted">Задача зʼявиться і на дошці, і в «Стратегії» у своєму напрямку — це одна задача: галочка в будь-якому місці відмічає її скрізь.</div></div>`;
@@ -3987,10 +3993,28 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (doing.length) h += `<div class="sec">Зараз у роботі</div><div class="card list">${doing.map(wsItemRow).join('')}</div>`;
     return h;
   }
+  // ───── проекти: усі проекти простору / мої (де я відповідальний чи в команді проекту) ─────
+  function wsProjectsTab() {
+    const W = S.ws, d = W.data, me0 = d.me.id;
+    const all = d.items.filter((x) => x.kind === 'project');
+    const mineF = (x) => (x.owners || []).indexOf(me0) >= 0 || (x.people || []).indexOf(me0) >= 0;
+    const F = W.projF || 'all', L = (F === 'mine' ? all.filter(mineF) : all).sort((a, b) => WS_ITEM_ORDER.indexOf(a.status) - WS_ITEM_ORDER.indexOf(b.status) || (a.due || '9').localeCompare(b.due || '9'));
+    let h = `<button type="button" class="btn sm" data-a="wsItemNew" data-k="project" data-nocircle="1">+ Новий проект</button>
+      <div class="pills"><button type="button" class="pill${F === 'all' ? ' on' : ''}" data-a="wsProjF" data-v="all">Усі проекти · ${all.length}</button><button type="button" class="pill${F === 'mine' ? ' on' : ''}" data-a="wsProjF" data-v="mine">Мої проекти · ${all.filter(mineF).length}</button></div>`;
+    if (!L.length) return h + `<div class="empty">${F === 'mine' ? 'Ти поки не відповідаєш за жоден проект і не в команді проекту.' : 'Проектів ще немає. Створи перший — з відповідальними й командою.'}</div>`;
+    WS_ITEM_ORDER.forEach((st) => {
+      const G = L.filter((x) => x.status === st);
+      if (G.length) h += `<div class="sec">${esc(d.itemSt[st])} · ${G.length}</div><div class="card list">${G.map((it) => {
+        const c = it.circle && wsCircle(it.circle), mine = (it.owners || []).indexOf(me0) >= 0 ? 'відповідаю' : (it.people || []).indexOf(me0) >= 0 ? 'у команді' : '';
+        return wsItemRow(it).replace('<span class="grow"><span class="b" style="display:block">', `<span class="grow">${c ? `<span class="xs muted" style="display:block">${wsCircleN(c.id)}. ${esc(c.title)}</span>` : ''}${mine ? `<span class="tag" style="float:right">${mine}</span>` : ''}<span class="b" style="display:block">`);
+      }).join('')}</div>`;
+    });
+    return h;
+  }
   function wsItemRow(it) {
     const d = WD_(), open = d.cards.filter((x) => x.item === it.id && !x.archived), done = open.filter((x) => x.done).length;
     return `<button type="button" class="li" data-a="wsItemOpen" data-id="${esc(it.id)}"><span class="wpi">${it.kind === 'goal' ? '🎯' : '📁'}</span><span class="grow"><span class="b" style="display:block">${esc(it.title)}</span>
-      <span class="row wrap" style="gap:6px;margin-top:3px"><span class="tag st-${it.status}">${esc(d.itemSt[it.status])}</span>${it.owner ? `<span class="xs muted">${esc(wsFirst(it.owner))}</span>` : ''}${it.due ? wsDue(it.due, it.status === 'done') : ''}${open.length ? `<span class="xs muted">задачі ${done}/${open.length}</span>` : ''}</span></span><span class="muted">${icon('chev', 18)}</span></button>`;
+      <span class="row wrap" style="gap:6px;margin-top:3px"><span class="tag st-${it.status}">${esc(d.itemSt[it.status])}</span>${(it.owners || []).length ? `<span class="xs muted">${esc(it.owners.map(wsFirst).join(', '))}${(it.people || []).length ? ' +' + it.people.length : ''}</span>` : ''}${it.due ? wsDue(it.due, it.status === 'done') : ''}${open.length ? `<span class="xs muted">задачі ${done}/${open.length}</span>` : ''}</span></span><span class="muted">${icon('chev', 18)}</span></button>`;
   }
   function wsCircleView() {
     const W = S.ws, d = W.data, c = wsCircle(W.circle);
@@ -4015,7 +4039,8 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const c = wsCircle(it.circle);
     let h = header((it.kind === 'goal' ? '🎯 ' : '📁 ') + it.title, c ? wsCircleN(c.id) + '. ' + c.title : '', `<button type="button" class="icon-btn" data-a="wsItemEdit" aria-label="Редагувати">✏️</button>`);
     h += `<div class="chips">${WS_ITEM_ORDER.map((k) => `<button type="button" class="chip${it.status === k ? ' on' : ''}" data-a="wsItemSt" data-v="${k}">${esc(d.itemSt[k])}</button>`).join('')}</div>`;
-    h += `<div class="card rows">${it.owner ? `<div class="kv"><span>Відповідальна людина</span><span>${esc((wsMember(it.owner) || {}).name || '')}</span></div>` : ''}${it.due ? `<div class="kv"><span>Термін</span><span>${wsDue(it.due, it.status === 'done')}</span></div>` : ''}
+    const nmL = (L) => L.map((id) => (wsMember(id) || {}).name).filter(Boolean).join(', ');
+    h += `<div class="card rows">${(it.owners || []).length ? `<div class="kv"><span>${it.owners.length > 1 ? 'Відповідальні' : 'Відповідальна людина'}</span><span>${esc(nmL(it.owners))}</span></div>` : ''}${(it.people || []).length ? `<div class="kv"><span>Команда проекту</span><span>${esc(nmL(it.people))}</span></div>` : ''}${it.due ? `<div class="kv"><span>Термін</span><span>${wsDue(it.due, it.status === 'done')}</span></div>` : ''}
       <div class="kv"><span>Змінено</span><span>${esc(fmtWhen(it.updated))}</span></div></div>`;
     if (it.desc) h += `<div class="card small wdesc">${wsText(it.desc)}</div>`;
     if (it.url) h += linkChip(it.url, '');
@@ -4029,10 +4054,11 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     let h = header(f.id ? 'Редагування' : (f.kind === 'goal' ? 'Нова ціль' : 'Новий проект'));
     h += `<div class="card col"><div class="seg"><button type="button" class="${f.kind === 'goal' ? 'on' : ''}" data-a="wsItfKind" data-v="goal">🎯 Ціль</button><button type="button" class="${f.kind !== 'goal' ? 'on' : ''}" data-a="wsItfKind" data-v="project">📁 Проект</button></div>
       <label class="f"><span>Назва</span><input class="in" type="text" maxlength="200" data-bind="ws.itf.title" value="${esc(f.title)}"></label>
-      <label class="f"><span>Напрямок</span><select class="in" data-bind="ws.itf.circle">${d.strategy.circles.map((c, i) => `<option value="${esc(c.id)}"${c.id === f.circle ? ' selected' : ''}>${i + 1}. ${esc(c.title)}</option>`).join('')}</select></label>
+      <label class="f"><span>Напрямок</span><select class="in" data-bind="ws.itf.circle">${f.kind !== 'goal' ? `<option value=""${!f.circle ? ' selected' : ''}>— без напрямку</option>` : ''}${d.strategy.circles.map((c, i) => `<option value="${esc(c.id)}"${c.id === f.circle ? ' selected' : ''}>${i + 1}. ${esc(c.title)}</option>`).join('')}</select></label>
       <label class="f"><span>Опис</span><textarea class="in" rows="4" maxlength="4000" data-bind="ws.itf.desc" placeholder="Що саме, як зрозуміємо, що вийшло">${esc(f.desc)}</textarea></label>
-      <div class="grid2"><label class="f"><span>Відповідальна людина</span><select class="in" data-bind="ws.itf.owner"><option value="">—</option>${d.members.map((m) => `<option value="${esc(m.id)}"${m.id === f.owner ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
-      <label class="f"><span>Термін</span><input class="in" type="date" data-bind="ws.itf.due" value="${esc(f.due)}"></label></div>
+      <div class="f"><span>Відповідальні (одна людина чи кілька)</span><div class="chips">${d.members.map((m) => `<button type="button" class="chip wwho${(f.owners || []).indexOf(m.id) >= 0 ? ' on' : ''}" data-a="wsItfWho" data-k="owners" data-id="${esc(m.id)}">${wsAva(m.id, 'xs')}${esc(String(m.name).split(/\s+/)[0] || '—')}</button>`).join('')}</div></div>
+      ${f.kind !== 'goal' ? `<div class="f"><span>Хто ще дотичний до проекту</span><div class="chips">${d.members.filter((m) => (f.owners || []).indexOf(m.id) < 0).map((m) => `<button type="button" class="chip wwho${(f.people || []).indexOf(m.id) >= 0 ? ' on' : ''}" data-a="wsItfWho" data-k="people" data-id="${esc(m.id)}">${wsAva(m.id, 'xs')}${esc(String(m.name).split(/\s+/)[0] || '—')}</button>`).join('') || '<span class="xs muted">Вибирати можна з людей робочого простору — додай їх через 👤 угорі.</span>'}</div></div>` : ''}
+      <label class="f"><span>Термін</span><input class="in" type="date" data-bind="ws.itf.due" value="${esc(f.due)}"></label>
       <label class="f"><span>Документ (необовʼязково)</span><input class="in" type="url" inputmode="url" placeholder="https://docs.google.com/…" data-bind="ws.itf.url" value="${esc(f.url)}"></label>
       <div class="grid2"><button type="button" class="btn" data-a="wsItemSave">${icon('check', 18)} Зберегти</button><button type="button" class="btn ghost" data-a="wsBack">Скасувати</button></div>
       ${f.id ? '<button type="button" class="btn sm ghost danger-t" data-a="wsItemDel">Видалити</button>' : ''}</div>`;
@@ -4393,7 +4419,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (!String(f.title).trim()) return toast('Напиши, що треба зробити');
     if (S.ws.nfBusy) return;
     S.ws.nfBusy = true;
-    const r = await run(() => api('wsCardSave', { ws: S.ws.id, title: f.title, board: f.board, col: f.col, circle: f.circle, item: f.item, who: f.who, due: f.due, rep: f.rep || '' }));
+    const r = await run(() => api('wsCardSave', { ws: S.ws.id, title: f.title, board: f.board, col: f.col, circle: f.circle, item: f.item, who: f.who, due: f.due, rep: f.rep || '', prio: f.prio || '' }));
     S.ws.nfBusy = false;
     if (!r) return render();
     wsPut(r);
@@ -4541,14 +4567,18 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   };
   // стратегія
   A.wsCircle = (d) => { S.ws.circle = d.id; S.ws.cq = ''; render(); window.scrollTo(0, 0); };
-  A.wsItemOpen = (d) => { const it = wsItem(d.id); S.ws.tab = 'strategy'; if (it) S.ws.circle = it.circle || S.ws.circle; S.ws.item = d.id; S.ws.cq = ''; render(); window.scrollTo(0, 0); };
-  A.wsItemNew = (d) => { S.ws.itf = { id: '', kind: d.k || 'project', circle: S.ws.circle || WD_().strategy.circles[0].id, title: '', desc: '', status: 'plan', owner: '', due: '', url: '' }; render(); };
-  A.wsItemEdit = () => { const it = wsItem(S.ws.item); S.ws.itf = Object.assign({}, it); render(); };
+  A.wsItemOpen = (d) => { const it = wsItem(d.id); if (S.ws.tab !== 'projects') { S.ws.tab = 'strategy'; if (it) S.ws.circle = it.circle || S.ws.circle; } S.ws.item = d.id; S.ws.cq = ''; render(); window.scrollTo(0, 0); };
+  A.wsItemNew = (d) => { const me0 = WD_().me.id; S.ws.itf = { id: '', kind: d.k || 'project', circle: d.nocircle ? '' : S.ws.circle || WD_().strategy.circles[0].id, title: '', desc: '', status: 'plan', owners: d.nocircle ? [me0] : [], people: [], due: '', url: '' }; render(); };
+  A.wsItfWho = (d) => { const f = S.ws.itf, L = f[d.k] = (f[d.k] || []).slice(), i = L.indexOf(d.id); if (i >= 0) L.splice(i, 1); else L.push(d.id); if (d.k === 'owners') f.people = (f.people || []).filter((x) => x !== d.id); const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.wsPrio = async (d) => { const c = wsCard(S.ws.open); if (!c) return; await wsSave({ prio: c.prio === d.v ? '' : d.v }); };
+  A.wsNfPrio = (d) => { const f = S.ws.nf; f.prio = f.prio === d.v ? '' : d.v; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.wsProjF = (d) => { S.ws.projF = d.v; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.wsItemEdit = () => { const it = wsItem(S.ws.item); S.ws.itf = Object.assign({}, it, { owners: (it.owners || []).slice(), people: (it.people || []).slice() }); render(); };
   A.wsItfKind = (d) => { S.ws.itf.kind = d.v; render(); };
   A.wsItemSave = async () => {
     const f = S.ws.itf; if (!String(f.title).trim()) return toast('Напиши назву');
     const r = await run(() => api('wsItemSave', Object.assign({ ws: S.ws.id }, f)), 'Збережено');
-    if (r) { S.ws.data = r.ws; S.ws.itf = null; S.ws.item = r.item.id; S.ws.circle = r.item.circle; } render();
+    if (r) { S.ws.data = r.ws; S.ws.itf = null; S.ws.item = r.item.id; S.ws.circle = r.item.circle || null; } render();
   };
   A.wsItemSt = async (d) => { const it = wsItem(S.ws.item); const r = await run(() => api('wsItemSave', Object.assign({ ws: S.ws.id }, it, { status: d.v }))); if (r) { S.ws.data = r.ws; haptic('light'); } render(); };
   A.wsItemDel = async () => {

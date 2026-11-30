@@ -4676,6 +4676,7 @@ const WS_CIRCLES = [['c01', 'Покращення системи навчанн�
   .map((x) => ({ id: x[0], title: x[1] }));
 const WS_STRATEGY = { title: 'Стратегія West Side 2026–2027', vision: 'Young Life West Side 2340', docUrl: 'https://docs.google.com/document/d/1X6XmpYlWfBF6mSglV5pAwjZ-99hmogd3NfUYhp6Ws7M/edit',
   targets: [{ k: 'leaders', l: 'лідерів', n: 2000 }, { k: 'teams', l: 'команд', n: 300 }, { k: 'staff', l: 'стафів', n: 40 }] };
+const WS_PRIO = { high: 'Високий', mid: 'Середній', low: 'Низький' };
 const WS_REP = { day: 'Щодня', week: 'Щотижня', '2week': 'Раз на 2 тижні', month: 'Щомісяця' };
 const WS_ITEM_ST = { idea: 'Ідея', plan: 'Заплановано', doing: 'В роботі', done: 'Готово', pause: 'Пауза' };
 const WS_BIG = ['profiles', 'photos', 'analytics', 'oto'];
@@ -4689,7 +4690,7 @@ function wsCardRow_(r) {
   return { id: r.id, board: r.board_id || '', col: r.col_id || '', pos: Number(r.pos) || 0, title: r.title || '', desc: r.descr || '', due: r.due || '', who: wsList_(r.assignees),
     circle: r.circle || '', item: r.item_id || '', links: wsJson_(r.links, []), check: wsJson_(r.checklist, []), done: !!Number(r.done), archived: !!Number(r.archived),
     authorId: r.author_id || '', author: r.author || '', created: r.created || '', updated: r.updated || '', updatedBy: r.updated_by || '', reminded: r.reminded || '',
-    doneBy: wsList_(r.done_by), rep: WS_REP[r.rep] ? r.rep : '', repN: Number(r.rep_n) || 0, repLast: r.rep_last || '' };
+    doneBy: wsList_(r.done_by), rep: WS_REP[r.rep] ? r.rep : '', repN: Number(r.rep_n) || 0, repLast: r.rep_last || '', prio: WS_PRIO[r.prio] ? r.prio : '' };
 }
 function wsPageRow_(r) {
   return { id: r.id, parent: r.parent_id || '', title: r.title || '', icon: r.icon || '', pos: Number(r.pos) || 0, authorId: r.author_id || '', created: r.created || '',
@@ -4697,7 +4698,8 @@ function wsPageRow_(r) {
 }
 function wsItemRow_(r) {
   return { id: r.id, circle: r.circle || '', kind: r.kind === 'goal' ? 'goal' : 'project', title: r.title || '', desc: r.descr || '', status: WS_ITEM_ST[r.status] ? r.status : 'plan',
-    owner: r.owner || '', due: r.due || '', url: r.url || '', pos: Number(r.pos) || 0, created: r.created || '', updated: r.updated || '' };
+    owner: r.owner || '', due: r.due || '', url: r.url || '', pos: Number(r.pos) || 0, created: r.created || '', updated: r.updated || '',
+    owners: r.owners ? wsList_(r.owners) : (r.owner ? [r.owner] : []), people: wsList_(r.people) };
 }
 
 Store.prototype.loadWs = async function (wsId) {
@@ -4881,7 +4883,7 @@ function wsMemberOut_(m) {
 function wsCardOut_(x) {
   const W = S.ws;
   return { id: x.id, board: x.board, col: x.col, pos: x.pos, title: x.title, desc: x.desc, due: x.due, who: x.who, circle: x.circle, item: x.item, links: x.links, check: x.check,
-    done: x.done, doneBy: x.doneBy || [], rep: x.rep || '', repN: x.repN || 0, repLast: x.repLast || '', archived: x.archived, authorId: x.authorId, author: x.author, created: x.created, updated: x.updated, updatedBy: x.updatedBy, comments: W.cc[x.id] || 0 };
+    done: x.done, doneBy: x.doneBy || [], prio: x.prio || '', rep: x.rep || '', repN: x.repN || 0, repLast: x.repLast || '', archived: x.archived, authorId: x.authorId, author: x.author, created: x.created, updated: x.updated, updatedBy: x.updatedBy, comments: W.cc[x.id] || 0 };
 }
 // поточний стан 2340 — наживо з MyYL по регіону простору; кожна людина рахується один раз:
 // стафи — учасники цього простору (офісна команда); лідери — усі в командах регіону, крім стафів
@@ -4902,9 +4904,9 @@ function wsStrategy_() {
   return s;
 }
 function wsWriteCard_(x) {
-  S.run('INSERT OR REPLACE INTO ws_cards (id, ws, board_id, col_id, pos, title, descr, due, assignees, circle, item_id, links, checklist, done, archived, author_id, author, created, updated, updated_by, reminded, done_by, rep, rep_n, rep_last) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+  S.run('INSERT OR REPLACE INTO ws_cards (id, ws, board_id, col_id, pos, title, descr, due, assignees, circle, item_id, links, checklist, done, archived, author_id, author, created, updated, updated_by, reminded, done_by, rep, rep_n, rep_last, prio) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     [x.id, S.ws.id, x.board, x.col, x.pos, x.title, x.desc, x.due, x.who.length ? ',' + x.who.join(',') + ',' : '', x.circle, x.item, JSON.stringify(x.links), JSON.stringify(x.check),
-      x.done ? 1 : 0, x.archived ? 1 : 0, x.authorId, x.author, x.created, x.updated, x.updatedBy, x.reminded || '', (x.doneBy || []).length ? ',' + x.doneBy.join(',') + ',' : '', x.rep || '', x.repN || 0, x.repLast || '']);
+      x.done ? 1 : 0, x.archived ? 1 : 0, x.authorId, x.author, x.created, x.updated, x.updatedBy, x.reminded || '', (x.doneBy || []).length ? ',' + x.doneBy.join(',') + ',' : '', x.rep || '', x.repN || 0, x.repLast || '', x.prio || '']);
 }
 function wsLog_(c, text, cardId) {
   const e = { ts: nowIso(), tgId: c.id, name: c.name, text: text, card: cardId || '' };
@@ -5043,6 +5045,7 @@ API.wsCardSave = function (c, d) {
   }
   if (has('item')) { const it = W.items.filter((i) => i.id === str_(d.item))[0]; x.item = it ? it.id : ''; if (it && it.circle && !has('circle')) x.circle = it.circle; }
   if (has('circle')) x.circle = wsStrategy_().circles.some((k) => k.id === str_(d.circle)) ? str_(d.circle) : '';
+  if (has('prio')) x.prio = WS_PRIO[d.prio] ? d.prio : '';
   if (has('links')) x.links = wsLinks_(d.links);
   if (has('addLink')) { const l = wsLinks_([d.addLink])[0]; if (!l) bad_('Встав повне посилання, що починається з https://'); if (x.links.length >= 25) bad_('Забагато посилань.'); x.links.push(l); }
   if (has('check')) x.check = [].concat(d.check || []).slice(0, 60).map((k) => ({ t: clipN_(k && k.t, 300), d: !!(k && k.d) })).filter((k) => k.t);
@@ -5258,14 +5261,23 @@ API.wsItemSave = function (c, d) {
   const title = clipN_(d.title, 200);
   if (!title) bad_('Напиши назву.');
   const circle = wsStrategy_().circles.some((k) => k.id === str_(d.circle)) ? str_(d.circle) : '';
-  const owner = W.members.some((m) => m.tgId === str_(d.owner)) ? str_(d.owner) : '';
-  const v = { circle: circle, kind: d.kind === 'goal' ? 'goal' : 'project', title: title, desc: clipN_(d.desc, 4000), status: WS_ITEM_ST[d.status] ? d.status : 'plan', owner: owner,
-    due: isDay_(d.due) ? d.due : '', url: wsUrl_(d.url) };
+  const okM = (id) => W.members.some((m) => m.tgId === id);
+  // кілька відповідальних і люди, дотичні до проекту
+  const owners = uniq_([].concat(Array.isArray(d.owners) ? d.owners : (d.owner ? [d.owner] : [])).map(String)).filter(okM).slice(0, 10);
+  const people = uniq_([].concat(Array.isArray(d.people) ? d.people : []).map(String)).filter((id) => okM(id) && owners.indexOf(id) < 0).slice(0, 30);
+  const v = { circle: circle, kind: d.kind === 'goal' ? 'goal' : 'project', title: title, desc: clipN_(d.desc, 4000), status: WS_ITEM_ST[d.status] ? d.status : 'plan', owner: owners[0] || '',
+    owners: owners, people: people, due: isDay_(d.due) ? d.due : '', url: wsUrl_(d.url) };
+  const was = it ? { o: (it.owners || []).slice(), p: (it.people || []).slice() } : { o: [], p: [] };
   if (!it) { it = Object.assign({ id: uid_(), pos: W.items.reduce((a, x) => Math.max(a, x.pos), 0) + 1, created: now }, v); W.items.push(it); wsLog_(c, 'додав(ла) ' + (v.kind === 'goal' ? 'ціль' : 'проект') + ' «' + title + '»', ''); }
   else Object.assign(it, v);
   it.updated = now;
-  S.run('INSERT OR REPLACE INTO ws_items (id, ws, circle, kind, title, descr, status, owner, due, url, pos, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    [it.id, W.id, it.circle, it.kind, it.title, it.desc, it.status, it.owner, it.due, it.url, it.pos, it.created, it.updated]);
+  S.run('INSERT OR REPLACE INTO ws_items (id, ws, circle, kind, title, descr, status, owner, due, url, pos, created, updated, owners, people) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [it.id, W.id, it.circle, it.kind, it.title, it.desc, it.status, it.owner, it.due, it.url, it.pos, it.created, it.updated, it.owners.length ? ',' + it.owners.join(',') + ',' : '', it.people.length ? ',' + it.people.join(',') + ',' : '']);
+  // повідомити тих, кого щойно додали
+  const nm = (it.kind === 'goal' ? 'ціль' : 'проект') + ' «' + esc_(it.title) + '»';
+  const newO = it.owners.filter((id) => was.o.indexOf(id) < 0 && id !== c.id), newP = it.people.filter((id) => was.p.indexOf(id) < 0 && was.o.indexOf(id) < 0 && id !== c.id);
+  if (newO.length) wsNotify_(newO, c, '📁 <b>' + esc_(c.name) + '</b> зробив(ла) тебе відповідальним(ою) за ' + nm + ' у ' + wsTag_() + (it.due ? '\n🗓 Термін: ' + fmtDue_(it.due) : ''), '');
+  if (newP.length) wsNotify_(newP, c, '📁 <b>' + esc_(c.name) + '</b> додав(ла) тебе до команди: ' + nm + ' у ' + wsTag_(), '');
   return { item: it, ws: API.ws(c) };
 };
 API.wsItemDelete = function (c, d) {
