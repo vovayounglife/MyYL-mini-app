@@ -2294,7 +2294,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       { k: 'res', label: 'Корисні ресурси', sub: 'файли й посилання для служіння', icon: 'res', ic: 'ic-yellow' },
       { k: 'bank', label: 'Банк ідей', sub: 'теми, ігри, пісні, проповіді з клубів усіх команд', icon: 'idea', ic: 'ic-coral' },
       tile('broadcast')].filter(has);
-    (me().ws || []).forEach((w) => team.unshift({ k: 'ws', label: 'Робочий простір', sub: w.name + ' · задачі, сторінки, стратегія', icon: 'ws', ic: 'ic-purple', badge: w.late || w.open || 0 }));
+    (me().ws || []).forEach((w) => team.unshift({ k: 'ws', label: 'Робочий простір', sub: w.name + ' · задачі, проекти, стратегія', icon: 'ws', ic: 'ic-purple', badge: w.late || w.open || 0 }));
     if ((me().clubPlans || []).length) team.splice(1, 0, { k: 'club', label: 'Наш клуб', sub: 'план, програма, кошик ідей, архів', icon: 'club', ic: 'ic-teal' });
     // 3. звіти
     const reps = [tile('finance') && Object.assign({}, tile('finance'), { label: 'Місячний фінансовий звіт' })];
@@ -3740,7 +3740,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (W.otoP) return wsOtoPersonView();
     if (W.area) return wsAreaView();
     let h = header('Робочий простір', d.name + (d.open === false ? ' · 🔒 бачиш лише ти' : ''), d.me.admin ? `<button type="button" class="icon-btn" data-a="wsMembers" aria-label="Команда простору й дані">${icon('profile', 20)}</button>` : '');
-    const tabs = [['board', 'Задачі'], ['pages', 'Сторінки'], ['strategy', 'Стратегія'], ['team', 'Команда'], ['projects', 'Проекти']];
+    const tabs = [['board', 'Задачі'], ['projects', 'Проекти'], ['strategy', 'Стратегія'], ['team', 'Команда'], ['pages', 'Сторінки']];
     h += `<div class="seg wtabs" role="tablist">${tabs.map((t) => `<button type="button" role="tab" class="${W.tab === t[0] ? 'on' : ''}" data-a="wsTab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>`;
     if (W.tab === 'board') h += wsBoardTab();
     if (W.tab === 'pages') h += wsPagesTab();
@@ -4692,7 +4692,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
         <button type="button" class="wsh-top" data-a="tabGo" data-s="ws"><span class="cl-topic">${w.open ? plural(w.open, 'задача', 'задачі', 'задач') + ' на тобі' : 'Відкритих задач на тобі немає'}</span></button>
         ${w.late || w.soon ? `<div class="cl-meta">${w.late ? `<span style="color:#b3261e">⚠️ прострочено: ${w.late}</span>` : ''}${w.soon ? `<span>🔥 дедлайн скоро: ${w.soon}</span>` : ''}</div>` : ''}
         ${next.length ? `<div class="col" style="gap:6px">${next.map((c) => `<div class="wsh-task"><button type="button" class="wtick" data-a="wsHomeTick" data-w="${esc(w.id)}" data-id="${esc(c.id)}" aria-label="Виконано"></button><button type="button" class="wopen row" data-a="wsHomeTask" data-id="${esc(c.id)}"><span class="grow">${esc(c.title)}</span>${wsDue(c.due, false)}</button></div>`).join('')}</div>` : ''}
-        <div class="wsh-go">${[['board', '✅ Задачі'], ['pages', '📄 Сторінки'], ['strategy', '🎯 Стратегія'], ['team', '👥 Команда']].map((x) => `<button type="button" data-a="wsHomeTab" data-v="${x[0]}">${x[1]}</button>`).join('')}</div></div>`;
+        <div class="wsh-go">${[['board', '✅', 'Задачі'], ['projects', '📁', 'Проекти'], ['strategy', '🎯', 'Стратегія'], ['team', '👥', 'Команда'], ['pages', '📄', 'Сторінки']].map((x) => `<button type="button" data-a="wsHomeTab" data-v="${x[0]}"><span style="font-size:18px">${x[1]}</span><span>${x[2]}</span></button>`).join('')}</div></div>`;
     }).join('');
   }
   A.wsHomeTab = (d) => { S.ws.tab = d.v; go('ws'); };
