@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS ws_comments (id TEXT PRIMARY KEY, ws TEXT, card_id TE
 CREATE INDEX IF NOT EXISTS ws_comments_card ON ws_comments (card_id);
 CREATE TABLE IF NOT EXISTS ws_pages (id TEXT PRIMARY KEY, ws TEXT NOT NULL, parent_id TEXT, title TEXT, icon TEXT, body TEXT, pos REAL, author_id TEXT, created TEXT, updated TEXT, updated_by TEXT, kind TEXT, url TEXT);
 CREATE INDEX IF NOT EXISTS ws_pages_ws ON ws_pages (ws);
-CREATE TABLE IF NOT EXISTS ws_items (id TEXT PRIMARY KEY, ws TEXT NOT NULL, circle TEXT, kind TEXT, title TEXT, descr TEXT, status TEXT, owner TEXT, due TEXT, url TEXT, pos REAL, created TEXT, updated TEXT, owners TEXT, people TEXT);
+CREATE TABLE IF NOT EXISTS ws_items (id TEXT PRIMARY KEY, ws TEXT NOT NULL, circle TEXT, kind TEXT, title TEXT, descr TEXT, status TEXT, owner TEXT, due TEXT, url TEXT, pos REAL, created TEXT, updated TEXT, owners TEXT, people TEXT, board TEXT);
 CREATE TABLE IF NOT EXISTS ws_kv (ws TEXT NOT NULL, k TEXT NOT NULL, v TEXT, updated TEXT, PRIMARY KEY (ws, k));
 CREATE TABLE IF NOT EXISTS ws_log (ws TEXT, ts TEXT, tg_id TEXT, name TEXT, text TEXT, card_id TEXT);
 CREATE INDEX IF NOT EXISTS ws_log_ws ON ws_log (ws, ts);

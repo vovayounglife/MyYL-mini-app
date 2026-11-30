@@ -4699,7 +4699,7 @@ function wsPageRow_(r) {
 function wsItemRow_(r) {
   return { id: r.id, circle: r.circle || '', kind: r.kind === 'goal' ? 'goal' : 'project', title: r.title || '', desc: r.descr || '', status: WS_ITEM_ST[r.status] ? r.status : 'plan',
     owner: r.owner || '', due: r.due || '', url: r.url || '', pos: Number(r.pos) || 0, created: r.created || '', updated: r.updated || '',
-    owners: r.owners ? wsList_(r.owners) : (r.owner ? [r.owner] : []), people: wsList_(r.people) };
+    owners: r.owners ? wsList_(r.owners) : (r.owner ? [r.owner] : []), people: wsList_(r.people), board: r.board || '' };
 }
 
 Store.prototype.loadWs = async function (wsId) {
@@ -5025,7 +5025,8 @@ API.wsCardSave = function (c, d) {
   if (isNew) {
     const title = clipN_(d.title, 300);
     if (!title) bad_('Напиши назву задачі.');
-    const board = W.boards.filter((b) => b.id === str_(d.board))[0] || W.boards[0];
+    const itB = d.item ? (W.items.filter((i) => i.id === str_(d.item))[0] || {}).board : '';
+    const board = W.boards.filter((b) => b.id === str_(d.board))[0] || W.boards.filter((b) => b.id === itB)[0] || W.boards[0];
     if (!board) bad_('Спершу створи дошку.');
     const col = colsOf(board.id).filter((k) => k.id === str_(d.col))[0] || colsOf(board.id)[0];
     if (!col) bad_('На дошці немає колонок.');
@@ -5271,13 +5272,15 @@ API.wsItemSave = function (c, d) {
   const owners = uniq_([].concat(Array.isArray(d.owners) ? d.owners : (d.owner ? [d.owner] : [])).map(String)).filter(okM).slice(0, 10);
   const people = uniq_([].concat(Array.isArray(d.people) ? d.people : []).map(String)).filter((id) => okM(id) && owners.indexOf(id) < 0).slice(0, 30);
   const v = { circle: circle, kind: d.kind === 'goal' ? 'goal' : 'project', title: title, desc: clipN_(d.desc, 4000), status: WS_ITEM_ST[d.status] ? d.status : 'plan', owner: owners[0] || '',
-    owners: owners, people: people, due: isDay_(d.due) ? d.due : '', url: wsUrl_(d.url) };
+    owners: owners, people: people, due: isDay_(d.due) ? d.due : '', url: wsUrl_(d.url),
+    // дошка, куди падають задачі цього проекту ('' — перша дошка)
+    board: W.boards.some((b) => b.id === str_(d.board)) ? str_(d.board) : '' };
   const was = it ? { o: (it.owners || []).slice(), p: (it.people || []).slice() } : { o: [], p: [] };
   if (!it) { it = Object.assign({ id: uid_(), pos: W.items.reduce((a, x) => Math.max(a, x.pos), 0) + 1, created: now }, v); W.items.push(it); wsLog_(c, 'додав(ла) ' + (v.kind === 'goal' ? 'ціль' : 'проект') + ' «' + title + '»', ''); }
   else Object.assign(it, v);
   it.updated = now;
-  S.run('INSERT OR REPLACE INTO ws_items (id, ws, circle, kind, title, descr, status, owner, due, url, pos, created, updated, owners, people) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    [it.id, W.id, it.circle, it.kind, it.title, it.desc, it.status, it.owner, it.due, it.url, it.pos, it.created, it.updated, it.owners.length ? ',' + it.owners.join(',') + ',' : '', it.people.length ? ',' + it.people.join(',') + ',' : '']);
+  S.run('INSERT OR REPLACE INTO ws_items (id, ws, circle, kind, title, descr, status, owner, due, url, pos, created, updated, owners, people, board) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [it.id, W.id, it.circle, it.kind, it.title, it.desc, it.status, it.owner, it.due, it.url, it.pos, it.created, it.updated, it.owners.length ? ',' + it.owners.join(',') + ',' : '', it.people.length ? ',' + it.people.join(',') + ',' : '', it.board || '']);
   // повідомити тих, кого щойно додали
   const nm = (it.kind === 'goal' ? 'ціль' : 'проект') + ' «' + esc_(it.title) + '»';
   const newO = it.owners.filter((id) => was.o.indexOf(id) < 0 && id !== c.id), newP = it.people.filter((id) => was.p.indexOf(id) < 0 && was.o.indexOf(id) < 0 && id !== c.id);

@@ -210,6 +210,18 @@ ok(!r.ok && r.error === 'forbidden', 'чужу сторінку видаляє �
 r = await api(SONIA, 'wsPageDelete', { id: pg.id });
 ok(r.ok && r.data.removed === 2, 'видалено разом з підсторінками');
 
+// ── дошка проекту ──
+r = await api(SONIA, 'wsBoardSave', { title: 'Табір' });
+{
+  const bId = (r.data.ws || r.data).boards ? ((r.data.ws || r.data).boards.filter((b) => b.title === 'Табір')[0] || {}).id : (r.data.board || {}).id;
+  ok(!!bId, 'друга дошка створена');
+  r = await api(SONIA, 'wsItemSave', { kind: 'project', title: 'Підготовка табору', owners: [], board: bId });
+  const itm = (r.data.ws || r.data).items ? (r.data.ws || r.data).items.filter((i) => i.title === 'Підготовка табору')[0] : r.data.item;
+  ok(itm && itm.board === bId, 'проект памʼятає дошку');
+  r = await api(SONIA, 'wsCardSave', { title: 'Замовити автобус', item: itm.id });
+  ok(r.ok && r.data.board === bId, 'задача з проекту падає на його дошку');
+}
+
 // ── блокноти й сторінки-посилання ──
 r = await api(SONIA, 'wsPageSave', { kind: 'nb', title: 'Табір 2027', icon: '📒' });
 const nb = r.data.page;
