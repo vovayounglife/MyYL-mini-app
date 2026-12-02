@@ -66,6 +66,9 @@ jobs:
         run: |
           printf '%s' "$BOT_TOKEN" | wrangler secret put BOT_TOKEN
           printf '%s' "$SYNC_KEY" | wrangler secret put SYNC_KEY
+          # для «Адмінка → Ліміти Cloudflare»: читання аналітики акаунта
+          printf '%s' "$CLOUDFLARE_API_TOKEN" | wrangler secret put CF_TOKEN
+          printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | wrangler secret put CF_ACC
 
       - name: Підключити бота
         env:

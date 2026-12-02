@@ -103,6 +103,7 @@ export default {
       }
       if (url.pathname === '/tg' && req.method === 'POST') return await handleTelegram(req, env, ctx);
       if (url.pathname === '/upload' && req.method === 'POST') return await handleUpload(req, env, ctx);
+      if (url.pathname === '/usage' && req.method === 'POST') return await handleUsage(req, env, ctx);
       if (url.pathname.indexOf('/f/') === 0 && req.method === 'GET') return await handleFile(req, env, url);
       if (url.pathname.indexOf('/p/') === 0 && req.method === 'GET') return await handlePhoto(env, url);
       if (url.pathname.startsWith('/auth/') && req.method === 'POST') return await handleAuth(req, env, url);
@@ -2770,6 +2771,41 @@ API.resDelete = function (c, d) {
   S.run('DELETE FROM resources WHERE id = ?', [x.id]);
   return { ok: true };
 };
+
+// ліміти Cloudflare (лише власник): запити й CPU сервера, рядки бази за 7 днів — тільки числа
+const FREE_LIM = { requests: 100000, rowsRead: 5000000, rowsWritten: 100000, dbBytes: 500 * 1024 * 1024, cpuMs: 10 };
+async function handleUsage(req, env, ctx) {
+  let b = {};
+  try { b = await req.json(); } catch (e) { /* порожньо */ }
+  const S1 = new Store(env, ctx);
+  try {
+    const u = b.session ? await verifySession(String(b.session), env) : await verifyInitData(String(b.initData || ''), env.BOT_TOKEN);
+    if (!u) return json({ ok: false, error: 'auth', message: 'Не вдалося перевірити Telegram.' });
+    await S1.loadBase();
+    if (!use(S1, () => isSuper_(ctx_(u)))) return json({ ok: false, error: 'forbidden', message: 'Лише для власника.' });
+    if (!env.CF_TOKEN || !env.CF_ACC) return json({ ok: false, error: 'setup', message: 'Серверу ще не передано ключ Cloudflare — він зʼявиться після наступного оновлення.' });
+    const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    const gql = (q) => fetch('https://api.cloudflare.com/client/v4/graphql', { method: 'POST', headers: { Authorization: 'Bearer ' + env.CF_TOKEN, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: q, variables: { a: env.CF_ACC, s: day(7), e: day(-1) } }) }).then((r) => r.json());
+    const [w, d, dbs] = await Promise.all([
+      gql('query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accountTag:$a}){workersInvocationsAdaptive(limit:500,filter:{date_geq:$s,date_lt:$e}){dimensions{date scriptName} sum{requests errors} quantiles{cpuTimeP50 cpuTimeP90 cpuTimeP99}}}}}'),
+      gql('query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accountTag:$a}){d1AnalyticsAdaptiveGroups(limit:500,filter:{date_geq:$s,date_lt:$e}){dimensions{date} sum{rowsRead rowsWritten}}}}}'),
+      fetch('https://api.cloudflare.com/client/v4/accounts/' + env.CF_ACC + '/d1/database', { headers: { Authorization: 'Bearer ' + env.CF_TOKEN } }).then((r) => r.json()).catch(() => ({})),
+    ]);
+    const days = {};
+    const D = (k) => (days[k] = days[k] || { date: k, requests: 0, errors: 0, cpu50: 0, cpu90: 0, cpu99: 0, rowsRead: 0, rowsWritten: 0 });
+    (((w.data || {}).viewer || {}).accounts || [{}])[0].workersInvocationsAdaptive?.forEach((x) => {
+      const o = D(x.dimensions.date); o.requests += x.sum.requests; o.errors += x.sum.errors;
+      o.cpu50 = Math.max(o.cpu50, x.quantiles.cpuTimeP50 / 1000); o.cpu90 = Math.max(o.cpu90, x.quantiles.cpuTimeP90 / 1000); o.cpu99 = Math.max(o.cpu99, x.quantiles.cpuTimeP99 / 1000);
+    });
+    (((d.data || {}).viewer || {}).accounts || [{}])[0].d1AnalyticsAdaptiveGroups?.forEach((x) => { const o = D(x.dimensions.date); o.rowsRead += x.sum.rowsRead; o.rowsWritten += x.sum.rowsWritten; });
+    const db = (Array.isArray(dbs && dbs.result) ? dbs.result : []).filter((x) => x.name === 'yl-db')[0] || {};
+    const err = (w.errors || []).concat(d.errors || []).map((x) => x.message).slice(0, 2);
+    return json({ ok: true, data: { days: Object.keys(days).sort().reverse().map((k) => days[k]), dbBytes: Number(db.file_size) || 0, lim: FREE_LIM, err: err, at: nowIso() } });
+  } catch (e) {
+    return json({ ok: false, error: 'error', message: e.message || 'Помилка' });
+  }
+}
 
 // файл для ресурсу: зберігаємо в Telegram (до 20 МБ), віддаємо за посиланням /f/<id>?k=<ключ>
 async function handleUpload(req, env, ctx) {

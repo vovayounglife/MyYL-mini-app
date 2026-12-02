@@ -326,6 +326,7 @@
     if (screen === 'mystats') loadMyStats();
     if (screen === 'ach') loadAch();
     if (screen === 'bugs') loadBugs();
+    if (screen === 'usage') loadUsage();
     if (screen === 'bcAll') { S.bcAllV = S.bcAllV || { kind: '' }; loadBcAll(); }
     if (screen === 'trash') { S.trashV = S.trashV || { cat: '' }; loadTrash(); }
     if (screen === 'clubIdeas' && !S.club.data) loadClub();
@@ -1830,6 +1831,43 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     try { B.data = await api('bcAll', { kind: B.kind }); } catch (e) { toast(e.message, 'error'); }
     if (S.screen === 'bcAll') render();
   }
+  // ───────────── ЛІМІТИ CLOUDFLARE (лише власник) ─────────────
+  async function loadUsage() {
+    S.usageV = { busy: true, data: S.usageV && S.usageV.data };
+    render();
+    try {
+      const auth = IN_TG ? { initData: tg.initData } : { session: SESSION && SESSION.token };
+      const j = await (await fetch(API_BASE() + '/usage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(auth) })).json();
+      S.usageV = j.ok ? { data: j.data } : { error: j.message || 'Не вдалося' };
+    } catch (e) { S.usageV = { error: e.message || 'Не вдалося' }; }
+    if (S.screen === 'usage') render();
+  }
+  VIEWS.usage = function () {
+    const U = S.usageV || {}, d = U.data;
+    let h = header('Ліміти Cloudflare', 'безкоштовний план · дані за 7 днів', `<button type="button" class="icon-btn" data-a="usageReload" aria-label="Оновити">↻</button>`);
+    if (U.error) return h + `<div class="note small">${esc(U.error)}</div>`;
+    if (!d) return h + loading();
+    const L = d.lim, num = (n) => (n < 10 && n % 1 ? n.toFixed(1).replace('.', ',') : Math.round(n).toLocaleString('uk-UA'));
+    const worst = (k) => d.days.reduce((a, x) => Math.max(a, x[k]), 0);
+    const meter = (title, used, lim, unit, note) => { const p = Math.min(100, Math.round(used / lim * 100)), col = p >= 80 ? '#d64533' : p >= 50 ? '#f4a623' : 'var(--teal)';
+      return `<div class="col" style="gap:4px"><div class="row between small"><b>${title}</b><span>${p}%</span></div>
+        <div style="height:10px;border-radius:6px;background:rgba(127,127,127,.18);overflow:hidden"><div style="height:100%;width:${Math.max(p, 1)}%;background:${col}"></div></div>
+        <div class="xs muted">${num(used)} з ${num(lim)}${unit}${note ? ' · ' + note : ''}</div></div>`; };
+    h += `<div class="card col" style="gap:14px"><div class="xs muted">Найбільше за день цього тижня. Ліміти щодня обнуляються о 02:00 за Києвом.</div>
+      ${meter('Читання з бази', worst('rowsRead'), L.rowsRead, ' рядків', 'головне вузьке місце')}
+      ${meter('Запити до сервера', worst('requests'), L.requests, '', 'з них ~1 440 — щохвилинна перевірка нагадувань')}
+      ${meter('Запис у базу', worst('rowsWritten'), L.rowsWritten, ' рядків')}
+      ${d.dbBytes ? meter('Розмір бази', d.dbBytes / 1048576, L.dbBytes / 1048576, ' МБ') : ''}</div>`;
+    const c99 = worst('cpu99'), c90 = worst('cpu90');
+    h += `<div class="card col"><div class="row between small"><b>Швидкість (час процесора)</b><span class="${c90 > L.cpuMs ? 'b' : ''}">${c90 > L.cpuMs ? '⚠️' : '✅'}</span></div>
+      <div class="xs muted">9 із 10 запитів — до ${c90.toFixed(1)} мс, найважчі (1%) — до ${Math.round(c99)} мс. Безкоштовний план дозволяє ${L.cpuMs} мс на запит; важку статистику Cloudflare поки пропускає${d.days.some((x) => x.errors) ? '' : ' — помилок не було'}.</div></div>`;
+    h += `<div class="sec">По днях</div><div class="card list">${d.days.map((x) => `<div class="li" style="cursor:default"><span class="grow"><span class="b" style="display:block">${esc(fmtDay(x.date))}</span>
+      <span class="xs muted">${num(x.requests)} запитів${x.errors ? ' · ❗' + x.errors + ' помилок' : ''} · CPU ${x.cpu50.toFixed(1)}/${x.cpu90.toFixed(1)} мс</span></span>
+      <span class="small" style="text-align:right">${(x.rowsRead / 1e6).toFixed(2)} млн<br><span class="xs muted">читань</span></span></div>`).join('')}</div>`;
+    if (d.err && d.err.length) h += `<div class="xs muted">Cloudflare: ${esc(d.err.join('; '))}</div>`;
+    h += '<div class="xs muted center">Якщо щось наближається до 80% — переходимо на платний план ($5/міс) або оптимізуємо читання.</div>';
+    return h;
+  };
   VIEWS.bcAll = function () {
     const B = S.bcAllV || {}, d = B.data;
     let h = header('Усі розсилки', 'хто, коли, кому й що надсилав бот');
@@ -2315,6 +2353,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     app.push({ k: 'bug', label: 'Повідомити про помилку', sub: 'щось не працює чи незручно — напиши', icon: 'send', ic: 'ic-coral' });
     // 6. адмінка — усе, що відкрите лише власнику застосунку
     const adm = !c.isSuper || VIEW_AS ? [] : [
+      { k: 'usage', label: 'Ліміти Cloudflare', sub: 'скільки використано з безкоштовного: запити, база, швидкість', icon: 'stats', ic: 'ic-teal' },
       { k: 'bcAll', label: 'Усі розсилки', sub: 'хто, коли, кому й що — від людей і від імені бота', icon: 'send', ic: 'ic-coral' },
       { k: 'trash', label: 'Архів видалень', sub: 'усе, що прибрали в застосунку — за розділами', icon: 'doc', ic: 'ic-coral' },
       { k: 'bugs', label: 'Повідомлення про помилки', sub: 'що пишуть користувачі', icon: 'bell', ic: 'ic-purple', badge: me().bugsOpen },
@@ -3418,6 +3457,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     toast(parts.join(', ') || 'Нікого не додано', 'success');
     S.team.add = null; S.team.list = null; render(); loadTeam();
   };
+  A.usageReload = () => loadUsage();
   A.bcKind = (d) => { S.bcAllV.kind = d.v; S.bcAllV.data = null; render(); loadBcAll(); };
   A.bcOpen = (d) => { S.bcAllV.open = S.bcAllV.open === d.id ? null : d.id; const y = window.scrollY; render(); window.scrollTo(0, y); };
   A.trashCat = (d) => { S.trashV.cat = d.v; S.trashV.open = null; S.trashV.data = null; render(); loadTrash(); };
@@ -4830,7 +4870,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     ws: () => Promise.all([wsLoad(true), S.ws.open ? wsLoadCard(S.ws.open) : null, S.ws.page && !S.ws.pe ? wsLoadPage(S.ws.page) : null]),
     home: () => Promise.all([refreshMe(), loadEvents()]), more: refreshMe, calendar: loadEvents, stats: loadStats, known: () => loadKnown(true), team: loadTeam, finance: loadFin,
     requests: loadReqs, perms: loadPerms, inst: loadInst, mystats: loadMyStats, ach: loadAch, bugs: loadBugs, dupes: loadDupes, res: loadRes, dirs: loadDirs,
-    tasks: loadTasks, polls: loadPolls, myyl: loadMyyl, structure: loadTree, pending: refreshMe, bank: loadBank, trash: () => loadTrash(), bcAll: () => loadBcAll(), club: () => (S.club.dirty ? null : loadClub()), clubIdeas: () => reloadIdeas(),
+    tasks: loadTasks, polls: loadPolls, myyl: loadMyyl, structure: loadTree, pending: refreshMe, bank: loadBank, trash: () => loadTrash(), bcAll: () => loadBcAll(), usage: () => loadUsage(), club: () => (S.club.dirty ? null : loadClub()), clubIdeas: () => reloadIdeas(),
   };
   async function pullRefresh() {
     const f = PULL_RELOAD[S.screen];
