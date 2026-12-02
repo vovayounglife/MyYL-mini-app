@@ -1905,6 +1905,7 @@ function ancestors_(level, unitId) {
 // національні ролі (адмін, офіс) — частина нацофісу: бачать події країни, а регіональні/ерійні/командні —
 // лише коли їх явно запросили (аудиторія «Україна» або їхня роль у списку)
 const natOnly_ = (r) => r.level === 'nat' && r.key !== 'SUPER';
+const isNatEv_ = (ev) => ev.level === 'nat' || (ev.aud || []).some((k) => keyUnit_(k).level === 'nat');
 function canSeeEvent_(c, ev) {
   if (ev.authorId === c.id) return true;
   const mine = c.active || c.roles;
@@ -1913,7 +1914,7 @@ function canSeeEvent_(c, ev) {
   if ((ev.aud && ev.aud.length) || roles.length) {
     const aud = (ev.aud && ev.aud.length ? ev.aud : [unitKey_(ev.level, ev.unitId)]).map(keyUnit_);
     return mine.some((r) => okR_(r, 'part.events') && (natOnly_(r)
-      ? (roles.indexOf(r.key) >= 0 || (!roles.length && aud.some((u) => u.level === 'nat')))
+      ? isNatEv_(ev)
       : aud.some((u) => (!roles.length || roles.indexOf(r.key) >= 0) && (within_(u, r) || (!roles.length && covers_(r, u.level, u.unitId))))));
   }
   return mine.some((r) => okR_(r, 'part.events') && (natOnly_(r) ? ev.level === 'nat'
@@ -1941,7 +1942,7 @@ API.events = function (c) {
       myAns: mine ? mine.ans : '',
       // зміну показуємо тим, хто відповів «йду»/«можливо», поки подія не минула
       chg: e.chg && mine && mine.ans !== 'no' && (!mine.at || mine.at < e.chg.at) ? e.chg : null,
-      rolesLabel: (e.roles || []).map((k) => (roleDef_(k) || {}).label).filter(Boolean).join(', '),
+      rolesLabel: (e.roles || []).filter((k) => isNatEv_(e) || (roleDef_(k) || {}).level !== 'nat').map((k) => (roleDef_(k) || {}).label).filter(Boolean).join(', '),
       audLabel: (e.aud || []).map(unitLabel_).join(', '),
       isGoing: !!mine && mine.ans === 'yes',
       manage: manage, repLabel: REPEAT[e.rep] || '', skip: undefined,
@@ -1959,11 +1960,13 @@ API.eventSave = function (c, d) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date || '')) bad_('Вкажи дату.');
   const end = /^\d{4}-\d{2}-\d{2}$/.test(d.end || '') && d.end > d.date ? d.end : '';
   if (d.end && /^\d{4}-\d{2}-\d{2}$/.test(d.end) && d.end < d.date) bad_('Дата кінця раніше за дату початку.');
-  const roles = uniq_((d.roles || []).map(String).filter((k) => roleDef_(k)));
-  const rolesStr = roles.length ? ',' + roles.join(',') + ',' : '';
   const ownerKey = unitKey_(u.level, u.unitId);
   const aud = uniq_((d.aud || []).map(String)).filter((k) => { const x = keyUnit_(k); return x.level && (k === ownerKey || covers_({ level: u.level, unitId: u.unitId }, x.level, x.unitId)); }).slice(0, 60);
   const audList = aud.length === 1 && aud[0] === ownerKey ? [] : aud;
+  // національні ролі (нацадмін, нацофіс) запрошуються лише на події країни
+  const natEv = u.level === 'nat' || audList.some((k) => keyUnit_(k).level === 'nat');
+  const roles = uniq_((d.roles || []).map(String).filter((k) => roleDef_(k) && (natEv || roleDef_(k).level !== 'nat')));
+  const rolesStr = roles.length ? ',' + roles.join(',') + ',' : '';
   const audStr = audList.length ? ',' + audList.join(',') + ',' : '';
   const rep = REPEAT[d.rep] ? d.rep : '';
   const until = rep && /^\d{4}-\d{2}-\d{2}$/.test(d.until || '') ? d.until : '';

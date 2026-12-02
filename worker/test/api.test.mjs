@@ -770,8 +770,11 @@ ok(r.ok && r.data.some((p) => p.tgId === '230' && p.team === 'Національ
   const dayN = T.kyivDay(new Date(Date.now() + 86400000 * 4));
   await api(VOVA, 'eventSave', { level: 'nat', unitId: '', title: 'Нацзустріч', date: dayN });
   await api(VOVA, 'eventSave', { level: 'region', unitId: 'r0', title: 'Захід для всіх', date: dayN });
+  r = await api(VOVA, 'eventSave', { level: 'region', unitId: 'r0', title: 'Керівництво West', date: dayN, roles: ['NATIONAL_ADMIN', 'OFFICE', 'REGIONAL_DIRECTOR', 'AREA_DIRECTOR'] });
+  const evK = (await api(VOVA, 'me')).data.events.find((e) => e.title === 'Керівництво West');
+  ok(evK && !/Національн/.test(evK.rolesLabel) && /Регіональний Директор/.test(evK.rolesLabel), 'регіональна подія: національні ролі не запрошуються');
   const evN = (await api(NO, 'me')).data.events.map((e) => e.title);
-  ok(evN.includes('Нацзустріч') && !evN.includes('Захід для всіх') && !evN.includes('Табір'), 'нац. офіс бачить події країни, але не регіону/команд');
+  ok(evN.includes('Нацзустріч') && !evN.includes('Захід для всіх') && !evN.includes('Табір') && !evN.includes('Керівництво West'), 'нац. офіс бачить події країни, але не регіону/команд');
 }
 
 

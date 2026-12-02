@@ -1104,14 +1104,16 @@
     return h;
   }
   const AUD_GROUPS = [['all', 'Усім'], ['leaders', 'Лідерам і вище'], ['captains', 'Капітанам і вище'], ['heads', 'Керівництву ерій і регіонів']];
-  const audRoles = (g) => S.me.roleDefs.filter((r) => !r.titled && (g === 'leaders' ? r.rank <= 9 : g === 'captains' ? r.rank <= 6 : g === 'heads' ? r.rank <= 5 : false)).map((r) => r.key);
+  // пресети — без національних ролей: нацофіс запрошується лише на події країни
+  const audRoles = (g) => S.me.roleDefs.filter((r) => !r.titled && r.level !== 'nat' && (g === 'leaders' ? r.rank <= 9 : g === 'captains' ? r.rank <= 6 : g === 'heads' ? r.rank <= 5 : false)).map((r) => r.key);
   function rolesField(scr, f, hint) {
-    const sel = f.roles = (f.roles || []).filter((k) => roleDef(k).label);
+    const sel = f.roles = (f.roles || []).filter((k) => roleDef(k).label && (scr !== 'event' || roleDef(k).level !== 'nat' || evIsNat(f)));
     const grp = !sel.length ? 'all' : (AUD_GROUPS.filter((g) => g[0] !== 'all' && audRoles(g[0]).join() === sel.slice().sort((a, b) => roleDef(a).rank - roleDef(b).rank).join())[0] || [''])[0];
     return `<div class="pills" style="flex-wrap:wrap">${AUD_GROUPS.map((g) => `<button type="button" class="pill${grp === g[0] ? ' on' : ''}" data-a="audGroup" data-s="${scr}" data-g="${g[0]}">${g[1]}</button>`).join('')}<button type="button" class="pill${sel.length && !grp ? ' on' : ''}" data-a="audCustom" data-s="${scr}">Вибрати ролі</button></div>
       ${f.audOpen || (sel.length && !grp) ? `<div class="pills" style="flex-wrap:wrap">${S.me.roleDefs.filter((r) => !r.hidden).map((r) => `<button type="button" class="pill${sel.indexOf(r.key) >= 0 ? ' on' : ''}" style="min-height:34px" data-a="audRole" data-s="${scr}" data-k="${r.key}">${esc(r.label)}</button>`).join('')}</div>` : ''}
       ${hint ? `<span class="xs muted" style="font-weight:400">${hint(sel)}</span>` : ''}`;
   }
+  const evIsNat = (f) => { const u = evUnits(f)[Number(f.unit) || 0]; return !!(u && u.level === 'nat'); };
   function audienceField(f) {
     const pk = picker('event');
     return `<div class="f"><span>Для кого (хто бачить подію і може піти)</span>
