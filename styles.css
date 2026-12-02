@@ -745,3 +745,8 @@ html.dark .wth { background: color-mix(in srgb, var(--dc) 30%, transparent); col
 .wchip.prio-low { background: rgba(22, 163, 74, .12); color: #15803d; }
 .li.wpl { gap: 6px; align-items: center; }
 .wurl { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 52vw; }
+.rsvp3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.rsvp3 button { min-height: 46px; border-radius: 14px; border: 1.5px solid var(--line, rgba(0,0,0,.08)); background: var(--card); color: var(--text); font-weight: 700; font-size: 14px; }
+.rsvp3 button.on.yes { background: var(--teal); border-color: var(--teal); color: #fff; }
+.rsvp3 button.on.maybe { background: #f4b740; border-color: #f4b740; color: #3a2600; }
+.rsvp3 button.on.no { background: #e9e4df; border-color: #c9c1b9; color: #5b524a; }

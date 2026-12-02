@@ -148,6 +148,32 @@ ok(ev && ev.going === 1, 'сахарок бачить подію, 1 йде');
 await api(SUG, 'rsvp', { id: ev.id, going: true });
 me = await api(SUG, 'me');
 ok(me.data.events.find((e) => e.title === 'Табір').isGoing, 'сахарок: «Йду»');
+{
+  const evT = me.data.events.find((e) => e.title === 'Табір');
+  r = await api(CAP, 'rsvp', { id: evT.id, ans: 'maybe' });
+  ok(r.ok && r.data.ans === 'maybe', 'капітан: «Можливо»');
+  r = await api(AD, 'rsvp', { id: evT.id, ans: 'no' });
+  me = await api(LEAD, 'me');
+  let e2 = me.data.events.find((e) => e.title === 'Табір');
+  ok(e2.going === 2 && e2.maybe === 1 && e2.notGoing === 1 && e2.people.length === 4, 'йдуть 2, можливо 1, не йде 1');
+  sent.length = 0;
+  const day2 = T.kyivDay(new Date(Date.now() + 86400000 * 5));
+  r = await api(LEAD, 'eventSave', { id: evT.id, level: 'team', unitId: capTeam.id, title: 'Табір', date: day2, time: '11:00' });
+  const ids = sent.filter((x) => /Зміни в події/.test(x.text || '')).map((x) => String(x.chat_id));
+  ok(r.ok && ids.length === 2 && ids.indexOf(String(SUG.id)) >= 0 && ids.indexOf(String(CAP.id)) >= 0, 'зміну дати/часу отримали «йду» і «можливо», не автор і не «не йду»');
+  me = await api(SUG, 'me');
+  e2 = me.data.events.find((e) => e.title === 'Табір');
+  ok(e2.chg && /час: 10:00 → 11:00/.test(e2.chg.txt) && e2.isGoing, 'сахарок бачить у події, що змінилось');
+  await api(SUG, 'rsvp', { id: evT.id, ans: 'yes' });
+  me = await api(SUG, 'me');
+  ok(!me.data.events.find((e) => e.title === 'Табір').chg, 'після повторної відповіді позначка зникає');
+  sent.length = 0;
+  await api(LEAD, 'eventSave', { id: evT.id, level: 'team', unitId: capTeam.id, title: 'Табір — уточнено', date: day2, time: '11:00' });
+  ok(!sent.some((x) => /Зміни в події/.test(x.text || '')), 'зміна лише назви — без сповіщення');
+  await api(LEAD, 'eventSave', { id: evT.id, level: 'team', unitId: capTeam.id, title: 'Табір', date: day, time: '10:00' });
+  await api(CAP, 'rsvp', { id: evT.id, ans: '' });
+  await api(AD, 'rsvp', { id: evT.id, ans: '' });
+}
 
 // stats
 r = await api(VOVA, 'stats', { scope: 'nat', cat: 'club', period: 'month' });
@@ -740,6 +766,13 @@ ok(!r.ok, 'нац. офіс: регіональний не підтверджу�
 r = await api(VOVA, 'decide', { roleIds: [noReq.roles[0].id], approve: true });
 r = await api(VOVA, 'teamMembers', { units: ['nat'] });
 ok(r.ok && r.data.some((p) => p.tgId === '230' && p.team === 'Національний офіс'), 'нац. офіс: у складі окремою групою');
+{
+  const dayN = T.kyivDay(new Date(Date.now() + 86400000 * 4));
+  await api(VOVA, 'eventSave', { level: 'nat', unitId: '', title: 'Нацзустріч', date: dayN });
+  await api(VOVA, 'eventSave', { level: 'region', unitId: 'r0', title: 'Захід для всіх', date: dayN });
+  const evN = (await api(NO, 'me')).data.events.map((e) => e.title);
+  ok(evN.includes('Нацзустріч') && !evN.includes('Захід для всіх') && !evN.includes('Табір'), 'нац. офіс бачить події країни, але не регіону/команд');
+}
 
 
 // ── люди в складі без MyYL ──

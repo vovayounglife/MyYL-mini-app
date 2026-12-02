@@ -380,8 +380,8 @@ class Store {
       this.db.prepare(EV_LIVE_SQL('')).bind(addDaysKey_(today, -1), today),
       this.db.prepare('SELECT r.* FROM rsvp r JOIN events e ON (r.event_id = e.id OR r.event_id LIKE e.id || \'@%\') WHERE ' + EV_LIVE_SQL('e.').replace(/^SELECT \* FROM events WHERE /, '')).bind(addDaysKey_(today, -1), today),
     ]);
-    this.events = (ev.results || []).map((r) => ({ id: r.id, roles: String(r.roles || '').split(',').filter(Boolean), aud: String(r.aud || '').split(',').filter(Boolean), level: r.level, unitId: r.unit_id || '', title: r.title || '', date: r.date, end: r.end_date && r.end_date > r.date ? r.end_date : '', time: r.time || '', place: r.place || '', desc: r.descr || '', authorId: r.author_id || '', author: r.author || '', rep: REPEAT[r.rep] ? r.rep : '', until: r.rep_until || '', skip: String(r.rep_skip || '').split(',').filter(Boolean) }));
-    this.rsvp = (rs.results || []).map((r) => ({ eventId: r.event_id, tgId: r.tg_id, name: r.name || '', team: r.team || '' }));
+    this.events = (ev.results || []).map((r) => ({ id: r.id, roles: String(r.roles || '').split(',').filter(Boolean), aud: String(r.aud || '').split(',').filter(Boolean), level: r.level, unitId: r.unit_id || '', title: r.title || '', date: r.date, end: r.end_date && r.end_date > r.date ? r.end_date : '', time: r.time || '', place: r.place || '', desc: r.descr || '', authorId: r.author_id || '', author: r.author || '', rep: REPEAT[r.rep] ? r.rep : '', until: r.rep_until || '', skip: String(r.rep_skip || '').split(',').filter(Boolean), chg: (() => { try { return r.chg ? JSON.parse(r.chg) : null; } catch (x) { return null; } })() }));
+    this.rsvp = (rs.results || []).map((r) => ({ eventId: r.event_id, tgId: r.tg_id, name: r.name || '', team: r.team || '', ans: RSVP_ANS[r.ans] ? r.ans : 'yes', at: r.created || '' }));
   }
   async loadKnownTeams(ids) {
     if (!ids.length) return;
@@ -402,7 +402,7 @@ class Store {
       this.db.prepare('SELECT * FROM checkins WHERE tg_id = ?').bind(tgId),
       this.db.prepare('SELECT stage, added, note, bday, phone FROM known WHERE author_id = ? AND active = 1').bind(tgId),
       this.db.prepare("SELECT COUNT(*) AS n, MAX(count) AS mx, COUNT(DISTINCT team_id) AS teams FROM reports WHERE author_id = ? AND type = 'club' AND COALESCE(mode, '') <> 'none'").bind(tgId),
-      this.db.prepare('SELECT COUNT(*) AS n FROM rsvp WHERE tg_id = ?').bind(tgId),
+      this.db.prepare("SELECT COUNT(*) AS n FROM rsvp WHERE tg_id = ? AND COALESCE(ans, 'yes') = 'yes'").bind(tgId),
       this.db.prepare("SELECT COUNT(*) AS n FROM task_people WHERE tg_id = ? AND status = 'done'").bind(tgId),
       this.db.prepare('SELECT COUNT(DISTINCT poll_id) AS n FROM poll_votes WHERE tg_id = ?').bind(tgId),
       this.db.prepare('SELECT COUNT(*) AS n FROM bugs WHERE tg_id = ?').bind(tgId),
@@ -1902,14 +1902,22 @@ function ancestors_(level, unitId) {
   if (level !== 'nat') out.push({ level: 'nat', unitId: '' });
   return out;
 }
+// національні ролі (адмін, офіс) — частина нацофісу: бачать події країни, а регіональні/ерійні/командні —
+// лише коли їх явно запросили (аудиторія «Україна» або їхня роль у списку)
+const natOnly_ = (r) => r.level === 'nat' && r.key !== 'SUPER';
 function canSeeEvent_(c, ev) {
-  if (ev.authorId === c.id || canManageEvent_(c, ev)) return true;
+  if (ev.authorId === c.id) return true;
+  const mine = c.active || c.roles;
+  if (c.roles.some((r) => !natOnly_(r) && r.rank <= RANK.APPROVE && covers_(r, ev.level, ev.unitId))) return true;
   const roles = ev.roles || [];
   if ((ev.aud && ev.aud.length) || roles.length) {
     const aud = (ev.aud && ev.aud.length ? ev.aud : [unitKey_(ev.level, ev.unitId)]).map(keyUnit_);
-    return (c.active || c.roles).some((r) => okR_(r, 'part.events') && aud.some((u) => (!roles.length || roles.indexOf(r.key) >= 0) && (within_(u, r) || (!roles.length && covers_(r, u.level, u.unitId)))));
+    return mine.some((r) => okR_(r, 'part.events') && (natOnly_(r)
+      ? (roles.indexOf(r.key) >= 0 || (!roles.length && aud.some((u) => u.level === 'nat')))
+      : aud.some((u) => (!roles.length || roles.indexOf(r.key) >= 0) && (within_(u, r) || (!roles.length && covers_(r, u.level, u.unitId))))));
   }
-  return (c.active || c.roles).some((r) => okR_(r, 'part.events') && (covers_(r, ev.level, ev.unitId) || ancestors_(r.level, r.unitId).some((a) => a.level === ev.level && a.unitId === ev.unitId)));
+  return mine.some((r) => okR_(r, 'part.events') && (natOnly_(r) ? ev.level === 'nat'
+    : (covers_(r, ev.level, ev.unitId) || ancestors_(r.level, r.unitId).some((a) => a.level === ev.level && a.unitId === ev.unitId))));
 }
 function canManageEvent_(c, ev) {
   if (ev.authorId === c.id) return true;
@@ -1925,15 +1933,19 @@ API.events = function (c) {
     repeatDates_(e, addDaysKey_(today, -len), addDaysKey_(today, 366), 12).forEach((d) => all.push(occurrence_(e, d)));
   });
   return all.filter((e) => (e.end || e.date) >= today && canSeeEvent_(c, e)).map((e) => {
-    const people = S.rsvp.filter((r) => r.eventId === e.id);
+    const all = S.rsvp.filter((r) => r.eventId === e.id), people = all.filter((r) => r.ans === 'yes');
+    const mine = all.filter((r) => r.tgId === c.id)[0];
     const manage = canManageEvent_(c, e);
     return Object.assign({}, e, {
-      levelLabel: levelLabel_(e.level, e.unitId), going: people.length,
+      levelLabel: levelLabel_(e.level, e.unitId), going: people.length, maybe: all.filter((r) => r.ans === 'maybe').length, notGoing: all.filter((r) => r.ans === 'no').length,
+      myAns: mine ? mine.ans : '',
+      // зміну показуємо тим, хто відповів «йду»/«можливо», поки подія не минула
+      chg: e.chg && mine && mine.ans !== 'no' && (!mine.at || mine.at < e.chg.at) ? e.chg : null,
       rolesLabel: (e.roles || []).map((k) => (roleDef_(k) || {}).label).filter(Boolean).join(', '),
       audLabel: (e.aud || []).map(unitLabel_).join(', '),
-      isGoing: people.some((r) => r.tgId === c.id),
+      isGoing: !!mine && mine.ans === 'yes',
       manage: manage, repLabel: REPEAT[e.rep] || '', skip: undefined,
-      people: manage ? people.map((r) => ({ name: r.name, team: r.team })) : [],
+      people: manage ? all.map((r) => ({ name: r.name, team: r.team, ans: r.ans })) : [],
     });
   }).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.time || '') < (b.time || '') ? -1 : 1));
 };
@@ -1961,9 +1973,11 @@ API.eventSave = function (c, d) {
     const ex = loadEvents_().filter((x) => x.id === str_(d.id).split('@')[0])[0];
     if (!ex) bad_('Подію не знайдено.');
     if (!canManageEvent_(c, ex)) deny_('Редагувати подію може автор або керівник цього рівня.');
+    const before = { date: ex.date, end: ex.end, time: ex.time, place: ex.place, rep: ex.rep };
     Object.assign(ex, { level: u.level, unitId: u.unitId, title: clip_(d.title), date: d.date, end: end, time: clip_(d.time), place: clip_(d.place), desc: clip_(d.desc), roles: roles, aud: audList, rep: rep, until: until });
     S.run('UPDATE events SET level = ?, unit_id = ?, title = ?, date = ?, end_date = ?, time = ?, place = ?, descr = ?, roles = ?, aud = ?, rep = ?, rep_until = ? WHERE id = ?',
       [ex.level, ex.unitId, ex.title, ex.date, ex.end || null, ex.time, ex.place, ex.desc, rolesStr, audStr, rep, until, ex.id]);
+    eventChanged_(c, ex, before);
     return { id: ex.id };
   }
   const e = { id: uid_(), level: u.level, unitId: u.unitId, title: clip_(d.title), date: d.date, end: end, time: clip_(d.time), place: clip_(d.place), desc: clip_(d.desc), authorId: c.id, author: c.name, roles: roles, aud: audList, rep: rep, until: until, skip: [] };
@@ -1994,23 +2008,50 @@ API.eventDelete = function (c, d) {
   return { ok: true };
 };
 
+const RSVP_ANS = { yes: 'Йду', maybe: 'Можливо', no: 'Не йду' };
 API.rsvp = function (c, d) {
   const e = eventById_(d.id);
   if (!e || !canSeeEvent_(c, e)) deny_();
-  rsvpSet_(c, e.id, !!d.going);
-  return { ok: true };
+  const ans = RSVP_ANS[d.ans] ? d.ans : d.ans === '' ? '' : (d.going ? 'yes' : '');
+  rsvpSet_(c, e.id, ans);
+  return { ok: true, ans: ans };
 };
 
-function rsvpSet_(c, eventId, going) {
-  if (going) {
+// ans: yes / maybe / no; '' або false — прибрати відповідь
+function rsvpSet_(c, eventId, ans) {
+  if (ans === true) ans = 'yes';
+  if (RSVP_ANS[ans]) {
     const team = c.roles.filter((r) => r.level === 'team')[0];
     const teamName = team ? unitName_('team', team.unitId) : '';
-    S.run('INSERT OR IGNORE INTO rsvp (event_id, tg_id, name, team, created) VALUES (?,?,?,?,?)', [eventId, c.id, c.name, teamName, nowIso()]);
-    if (!S.rsvp.some((r) => r.eventId === eventId && r.tgId === c.id)) S.rsvp.push({ eventId: eventId, tgId: c.id, name: c.name, team: teamName });
+    const now = nowIso();
+    S.run('INSERT INTO rsvp (event_id, tg_id, name, team, created, ans) VALUES (?,?,?,?,?,?) ON CONFLICT(event_id, tg_id) DO UPDATE SET ans = excluded.ans, created = excluded.created', [eventId, c.id, c.name, teamName, now, ans]);
+    const r0 = S.rsvp.filter((r) => r.eventId === eventId && r.tgId === c.id)[0];
+    if (r0) { r0.ans = ans; r0.at = now; } else S.rsvp.push({ eventId: eventId, tgId: c.id, name: c.name, team: teamName, ans: ans, at: now });
   } else {
     S.run('DELETE FROM rsvp WHERE event_id = ? AND tg_id = ?', [eventId, c.id]);
     S.rsvp = S.rsvp.filter((r) => !(r.eventId === eventId && r.tgId === c.id));
   }
+}
+
+// подію перенесли чи змінили місце — повідомляємо всіх, хто відповів «йду» або «можливо»
+function eventChanged_(c, e, before) {
+  const dRange = (x) => fmtDue_(x.date) + (x.end ? ' – ' + fmtDue_(x.end) : '');
+  const parts = [];
+  if (before.date !== e.date || (before.end || '') !== (e.end || '')) parts.push(['📆', before.rep ? 'дати серії' : 'дата', dRange(before), dRange(e)]);
+  if ((before.time || '') !== (e.time || '')) parts.push(['🕐', 'час', before.time || '—', e.time || '—']);
+  if ((before.place || '') !== (e.place || '')) parts.push(['📍', 'місце', before.place || '—', e.place || '—']);
+  if (!parts.length) return;
+  const plain = parts.map((x) => x[0] + ' ' + x[1] + ': ' + x[2] + ' → ' + x[3]).join('\n');
+  e.chg = { at: nowIso(), txt: plain, by: c.name };
+  S.run('UPDATE events SET chg = ? WHERE id = ?', [JSON.stringify(e.chg), e.id]);
+  const today = kyivDay(new Date());
+  const seen = {};
+  const to = S.rsvp.filter((r) => (r.eventId === e.id || r.eventId.indexOf(e.id + '@') === 0) && r.ans !== 'no' && r.tgId !== c.id && (r.eventId.split('@')[1] || '9') >= today)
+    .filter((r) => (seen[r.tgId] ? false : (seen[r.tgId] = true)));
+  const html = '⚠️ <b>Зміни в події «' + esc_(e.title) + '»</b>\n' + parts.map((x) => x[0] + ' ' + x[1] + ': ' + esc_(x[2]) + ' → <b>' + esc_(x[3]) + '</b>').join('\n') +
+    '\n\nТи відповідав(ла), що будеш, — перевір, чи тобі ще зручно.';
+  to.forEach((r) => { if (wants_(r.tgId, 'events')) sendApp_(r.tgId, html, 'Відкрити подію', 'calendar'); });
+  bcLog_('auto', '⚠️ Зміни в події «' + e.title + '»\n' + plain, 'хто відповів «йду» чи «можливо»', to.length, c);
 }
 
 // ── структура: ерії й команди ──
@@ -3900,7 +3941,7 @@ function eventReminder() {
   days.forEach((n) => {
     const day = addDaysKey_(today, n);
     [].concat.apply([], loadEvents_().map((s0) => repeatDates_(s0, day, day).map((dd) => occurrence_(s0, dd)))).forEach((e) => {
-      const to = S.rsvp.filter((r) => r.eventId === e.id && wants_(r.tgId, 'events'));
+      const to = S.rsvp.filter((r) => r.eventId === e.id && r.ans !== 'no' && wants_(r.tgId, 'events'));
       to.forEach((r) => {
         sendApp_(r.tgId, '📅 ' + (n === 1 ? 'Завтра' : 'Через ' + n + ' дні') + ': <b>' + esc_(e.title) + '</b>\n' + esc_([e.time, e.place].filter(Boolean).join(' · ')), 'Деталі', 'calendar');
       });

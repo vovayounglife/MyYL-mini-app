@@ -1052,12 +1052,13 @@
     const b = parseDay(e.end);
     return a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear() ? a.getDate() + '–' + b.getDate() + ' ' + MGEN[b.getMonth()] : a.getDate() + ' ' + MGEN[a.getMonth()] + ' – ' + b.getDate() + ' ' + MGEN[b.getMonth()];
   };
+  const RSVP_L = { yes: 'Йду', maybe: 'Можливо', no: 'Не йду' };
   function evCard(e) {
     const p = evDateParts(e);
     const going = e.date < ymd(new Date());
     return `<button type="button" class="ev" data-a="openEv" data-id="${esc(e.id)}"><span class="ev-date tag lvl-${e.level}"><b>${p.day}</b><span>${p.wd}</span></span>
       <span class="grow"><span class="b" style="display:block">${esc(e.title)}</span><span class="small muted">${e.repLabel ? '🔁 ' : ''}${going ? '<b style="color:var(--teal)">триває</b> · ' : ''}${e.end ? 'до ' + esc(fmtShortDay(e.end)) + ' · ' : ''}${esc(e.levelLabel)}${e.place ? ' · ' + esc(e.place) : ''}${e.time ? ' · ' + esc(e.time) : ''}</span></span>
-      ${e.isGoing ? '<span class="xs b" style="color:var(--teal)">Йду</span>' : ''}</button>`;
+      ${e.chg ? '<span class="xs b" style="color:#b3261e">⚠️ змінено</span>' : e.myAns ? `<span class="xs b" style="color:${e.myAns === 'yes' ? 'var(--teal)' : 'var(--muted)'}">${RSVP_L[e.myAns]}</span>` : ''}</button>`;
   }
   VIEWS.calendar = function () {
     const c = caps();
@@ -1089,13 +1090,13 @@
       ${e.place ? `<div class="kv"><span>Де</span><span>${esc(e.place)}</span></div>` : ''}<div class="kv"><span>Організатор</span><span>${esc(e.author || '—')}</span></div>
       ${e.rolesLabel || e.audLabel ? `<div class="kv"><span>Для кого</span><span>${esc([e.rolesLabel, e.audLabel].filter(Boolean).join(' · '))}</span></div>` : ''}</div>`;
     if (e.desc) h += `<div style="white-space:pre-line">${esc(e.desc)}</div>`;
-    h += `<div class="row small muted">${icon('club', 18)}${e.going} ${e.going % 10 === 1 && e.going % 100 !== 11 ? 'людина йде' : 'людей йдуть'}</div>`;
-    h += e.isGoing ? `<button type="button" class="btn ghost" data-a="rsvp" data-id="${esc(e.id)}" data-g="0" style="border-color:var(--teal);color:var(--teal)">Ти йдеш ✓ — скасувати</button>`
-      : `<button type="button" class="btn" data-a="rsvp" data-id="${esc(e.id)}" data-g="1">Йду / їду</button>`;
+    if (e.chg) h += `<div class="note small" style="border-color:#e8a29b;background:#fdecea"><b>⚠️ Подію змінено</b>${e.chg.by ? ' · ' + esc(e.chg.by) : ''}<div style="white-space:pre-line;margin-top:4px">${esc(e.chg.txt)}</div><div class="xs muted" style="margin-top:4px">Підтверди, чи ти будеш — і позначка зникне</div></div>`;
+    h += `<div class="row small muted">${icon('club', 18)}${[plural(e.going, 'йде', 'йдуть', 'йдуть')].concat(e.maybe ? [e.maybe + ' можливо'] : [], e.notGoing ? [e.notGoing + ' не йдуть'] : []).join(' · ')}</div>`;
+    h += `<div class="rsvp3">${[['yes', '✅ Йду'], ['maybe', '🤔 Можливо'], ['no', '❌ Не йду']].map((x) => `<button type="button" class="${e.myAns === x[0] ? 'on ' + x[0] : ''}" data-a="rsvp" data-id="${esc(e.id)}" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>`;
     h += `<button type="button" class="btn sec2" data-a="evCal" data-id="${esc(e.id)}">${icon('calendar', 18)} Додати у свій календар</button>`;
     h += '<div class="small muted center">Бот нагадає в Telegram тим, хто записався</div>';
     if (e.manage) {
-      h += `<div class="card col"><h2>Учасники (${e.people.length})</h2>${e.people.length ? e.people.map((x) => `<div class="row between small"><span>${esc(x.name)}</span><span class="muted">${esc(x.team)}</span></div>`).join('') : '<div class="small muted">Ще ніхто не записався</div>'}</div>`;
+      h += `<div class="card col"><h2>Відповіді (${e.people.length})</h2>${e.people.length ? ['yes', 'maybe', 'no'].map((k) => { const L = e.people.filter((x) => (x.ans || 'yes') === k); return L.length ? `<div class="xs b muted" style="margin-top:4px">${RSVP_L[k]} · ${L.length}</div>` + L.map((x) => `<div class="row between small"><span>${esc(x.name)}</span><span class="muted">${esc(x.team)}</span></div>`).join('') : ''; }).join('') : '<div class="small muted">Ще ніхто не відповів</div>'}</div>`;
       h += e.seriesId
         ? `<button type="button" class="btn sec2" data-a="evEdit" data-id="${esc(e.id)}">Редагувати всю серію</button><div class="grid2"><button type="button" class="btn ghost" data-a="evDelete" data-id="${esc(e.id)}" data-only="1">Скасувати цю дату</button><button type="button" class="btn ghost" data-a="evDelete" data-id="${esc(e.id)}" data-series="1">Видалити серію</button></div>`
         : `<div class="grid2"><button type="button" class="btn sec2" data-a="evEdit" data-id="${esc(e.id)}">Редагувати</button><button type="button" class="btn ghost" data-a="evDelete" data-id="${esc(e.id)}">Видалити</button></div>`;
@@ -2968,9 +2969,17 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (res) { const wasId = f.id; S.evForm = null; S.events = null; if (!wasId) S.ev = null; render(); loadEvents(); }
   };
   A.rsvp = async (d) => {
-    const going = d.g === '1';
-    const res = await run(() => api('rsvp', { id: d.id, going: going }), going ? 'Записали! Бот нагадає перед подією' : 'Скасовано');
-    if (res) { const e = S.events.filter((x) => x.id === d.id)[0]; if (e) { e.isGoing = going; e.going += going ? 1 : -1; } render(); }
+    const e = S.events.filter((x) => x.id === d.id)[0];
+    // повторний дотик на свою відповідь — прибрати її (крім випадку, коли треба підтвердити зміну)
+    const ans = e && e.myAns === d.v && !e.chg ? '' : d.v;
+    const res = await run(() => api('rsvp', { id: d.id, ans: ans }), ans === 'yes' ? 'Записали! Бот нагадає перед подією' : ans === 'maybe' ? 'Відмітили «Можливо» — бот теж нагадає' : ans === 'no' ? 'Відмітили «Не йду»' : 'Відповідь прибрано');
+    if (res && e) {
+      const was = e.myAns;
+      if (was === 'yes') e.going--; if (was === 'maybe') e.maybe--; if (was === 'no') e.notGoing--;
+      if (ans === 'yes') e.going++; if (ans === 'maybe') e.maybe = (e.maybe || 0) + 1; if (ans === 'no') e.notGoing = (e.notGoing || 0) + 1;
+      e.myAns = ans; e.isGoing = ans === 'yes'; e.chg = null;
+      render();
+    }
   };
   A.evCal = (d) => {
     const e = S.events.filter((x) => x.id === d.id)[0];
