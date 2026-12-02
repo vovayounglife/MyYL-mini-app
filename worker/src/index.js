@@ -216,12 +216,12 @@ async function runAs_(S, tgUser, action, d, viewAs, actAs) {
     if (need.log === 'week') await S.loadLog(weekKey_(new Date()));
     if (need.log === 'stats') await S.loadLog(statsFromWeek(d.period, d), true);
     if (need.log === 'report') await S.loadLog(weekKey_(/^\d{4}-\d{2}-\d{2}$/.test(d.from || '') ? d.from : kyivDay(new Date())), true);
-    if (need.clubs) await S.loadClubs();
+    if (need.clubs) await S.loadClubs(body.action, d);
     if (need.plans) await S.loadPlans(need.plans === 'team' ? str_(d.teamId) : need.plans === 'done' ? '*done' : null);
     if (need.ideas) await S.loadIdeas(str_(d.teamId));
     if (need.trash) await S.loadTrash(str_(d.cat), Number(d.before) || 0);
     if (need.bankSeed) S.bankSeed = ((await S.db.prepare("SELECT * FROM club_ideas WHERE team_id = '_bank' ORDER BY created").all()).results || []);
-    if (need.lastClubs) S.lastClubRows = ((await S.db.prepare("SELECT r.* FROM reports r JOIN (SELECT team_id, MAX(date) AS d FROM reports WHERE type = 'club' GROUP BY team_id) m ON r.team_id = m.team_id AND r.date = m.d WHERE r.type = 'club' ORDER BY r.seq").all()).results || []).map(logFromRow);
+    if (need.lastClubs) S.lastClubRows = await S.loadLastClubs();
     if (need.bugCount) S.bugOpen = (await S.db.prepare("SELECT COUNT(*) AS n FROM bugs WHERE COALESCE(done, '') = ''").first('n')) || 0;
     if (need.bugs) S.bugs = ((await S.db.prepare('SELECT * FROM bugs ORDER BY created DESC LIMIT 200').all()).results || []);
     if (need.events) await S.loadEvents();
@@ -284,6 +284,25 @@ async function verifyInitData(initData, token) {
 
 // ───────────────────────────── СХОВИЩЕ (D1 + памʼять) ─────────────────────────────
 
+// довідники (люди, ролі, структура, налаштування) — знімком в одному рядку таблиці cache.
+// Новий ізолят читає 1 рядок замість сотень; знімок перебудовується, лише коли змінилась версія.
+async function baseRaw_(db, ver, ctx) {
+  try {
+    const snap = await db.prepare("SELECT data FROM cache WHERE k = 'base' AND ver = ?").bind(ver).first('data');
+    if (snap) return JSON.parse(snap);
+  } catch (e) { /* таблиці ще нема — читаємо напряму */ }
+  const res = await db.batch([
+    db.prepare('SELECT * FROM regions'), db.prepare('SELECT * FROM areas'), db.prepare('SELECT * FROM teams'),
+    db.prepare('SELECT * FROM people'), db.prepare('SELECT * FROM roles'), db.prepare('SELECT * FROM settings'),
+    db.prepare('SELECT * FROM perms'),
+  ]);
+  const [regions, areas, teams, people, roles, settings, perms] = res.map((r) => r.results || []);
+  const raw = { regions, areas, teams, people, roles, settings, perms };
+  const save = db.prepare("INSERT OR REPLACE INTO cache (k, ver, data) VALUES ('base', ?, ?)").bind(ver, JSON.stringify(raw)).run().catch(() => null);
+  if (ctx && ctx.waitUntil) ctx.waitUntil(save); else await save;
+  return raw;
+}
+
 const DIRECT_SEND = 25; // скільки повідомлень надсилати прямо в запиті (ліміт підзапитів Cloudflare)
 let BASE = null; // кеш довідників у памʼяті ізоляту: перевіряється за версією в meta
 
@@ -299,12 +318,7 @@ class Store {
   async loadBase() {
     const ver = await this.db.prepare("SELECT v FROM meta WHERE k = 'ver'").first('v');
     if (BASE && BASE.ver === ver) { this.b = BASE; return; }
-    const res = await this.db.batch([
-      this.db.prepare('SELECT * FROM regions'), this.db.prepare('SELECT * FROM areas'), this.db.prepare('SELECT * FROM teams'),
-      this.db.prepare('SELECT * FROM people'), this.db.prepare('SELECT * FROM roles'), this.db.prepare('SELECT * FROM settings'),
-      this.db.prepare('SELECT * FROM perms'),
-    ]);
-    const [regions, areas, teams, people, roles, settings, perms] = res.map((r) => r.results || []);
+    const { regions, areas, teams, people, roles, settings, perms } = await baseRaw_(this.db, ver, this.ctx);
     const b = { ver: ver, settings: {}, perms: {} };
     perms.forEach((r) => { b.perms[r.unit + '|' + r.role_key + '|' + r.perm] = Number(r.val) ? 1 : 0; });
     b.regions = regions.map((r) => ({ id: r.id, name: r.name }));
@@ -333,9 +347,34 @@ class Store {
   async loadIdeas(teamId) {
     this.ideas = ((await this.db.prepare('SELECT * FROM club_ideas WHERE team_id = ? ORDER BY created DESC').bind(teamId).all()).results || []);
   }
-  async loadClubs() {
-    const rs = await this.db.prepare("SELECT * FROM reports WHERE type = 'club' ORDER BY date DESC, seq DESC").all();
-    this.clubs = (rs.results || []).map(logFromRow);
+  // останній звіт за клуб кожної команди — по індексу, ~1 рядок на команду
+  async loadLastClubs() {
+    const ids = (this.b.teams || []).map((t) => t.id);
+    if (!ids.length) return [];
+    const out = [];
+    for (let i = 0; i < ids.length; i += 40) {
+      const res = await this.db.batch(ids.slice(i, i + 40).map((id) => this.db.prepare("SELECT * FROM reports WHERE type = 'club' AND team_id = ? ORDER BY date DESC, seq DESC LIMIT 1").bind(id)));
+      res.forEach((r) => (r.results || []).forEach((x) => out.push(logFromRow(x))));
+    }
+    return out;
+  }
+  // звіти за клуб: лише те, що потрібно дії (історія однієї команди, конкретний звіт або останні по командах)
+  async loadClubs(action, d) {
+    d = d || {};
+    const team = (id) => this.db.prepare("SELECT * FROM reports WHERE type = 'club' AND team_id = ? ORDER BY date DESC, seq DESC LIMIT 60").bind(id).all().then((r) => (r.results || []).map(logFromRow));
+    let rows = [];
+    if (action === 'clubEdit' || action === 'clubDelete') {
+      const r = await this.db.prepare("SELECT * FROM reports WHERE id = ? AND type = 'club'").bind(str_(d.id)).first();
+      rows = r ? [logFromRow(r)] : [];
+    } else if (str_(d.teamId)) {
+      rows = await team(str_(d.teamId));
+    } else {
+      // статистика: останні по всіх командах + історія, якщо дивимось одну команду
+      const u = Array.isArray(d.units) && d.units.length === 1 ? String(d.units[0]) : '';
+      rows = (u.indexOf('t:') === 0 ? await team(u.slice(2)) : []).concat(await this.loadLastClubs());
+    }
+    const seen = {};
+    this.clubs = rows.filter((r) => (seen[r.id] ? false : (seen[r.id] = true))).sort((a, b) => (a.date === b.date ? (b.seq || 0) - (a.seq || 0) : a.date < b.date ? 1 : -1));
   }
   async loadLog(fromWeek, withExtras) {
     const rs = await this.db.prepare('SELECT * FROM reports WHERE week >= ?').bind(fromWeek).all();
@@ -4610,7 +4649,7 @@ async function handleAdmin(req, env, ctx, url) {
     const hook = await tg(env, 'setWebhook', { url: origin + '/tg', secret_token: await webhookSecret(env), allowed_updates: ['message'], drop_pending_updates: false });
     await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Відкрити', web_app: { url: env.APP_URL } } });
     await tg(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Відкрити застосунок' }, { command: 'app', description: 'Встановити MyYL на телефон' }] });
-    if (me.ok) await db.prepare("INSERT INTO settings (key, value) VALUES ('BOT_USERNAME', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(me.result.username).run();
+    if (me.ok) await db.batch([db.prepare("INSERT INTO settings (key, value) VALUES ('BOT_USERNAME', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(me.result.username), db.prepare("UPDATE meta SET v = v + 1 WHERE k = 'ver'")]);
     return json({ ok: !!hook.ok, bot: me.ok ? me.result.username : null, api: origin, webhook: hook.description || 'ok' });
   }
 
@@ -4663,16 +4702,19 @@ async function handleAdmin(req, env, ctx, url) {
     const seq = Number(cur.seq) || 0;
     const since = String(cur.since || '1970-01-01T00:00:00Z');
     const now = new Date().toISOString();
+    // довідники — зі знімка (1 рядок), а не всі таблиці щоразу
+    const ver = await db.prepare("SELECT v FROM meta WHERE k = 'ver'").first('v');
+    const B = await baseRaw_(db, ver, ctx);
+    const regions = B.regions, areas = B.areas, teams = B.teams, people = B.people.map((p) => Object.assign({}, p));
+    const roles = B.roles.map((r) => Object.assign({}, r)).sort((a, b) => (String(a.requested || '') < String(b.requested || '') ? -1 : String(a.requested || '') > String(b.requested || '') ? 1 : 0));
+    const email = {}; people.forEach((p) => { if (/@/.test(p.email || '')) email[p.tg_id] = p.email; });
+    const grantRows = roles.filter((r) => r.status === ST.ACTIVE && email[r.tg_id]).map((r) => ({ role_key: r.role_key, level: r.level, unit_id: r.unit_id, email: email[r.tg_id] }));
     const res = await db.batch([
-      db.prepare('SELECT * FROM regions'), db.prepare('SELECT * FROM areas'), db.prepare('SELECT * FROM teams'),
-      db.prepare("SELECT r.role_key, r.level, r.unit_id, p.email FROM roles r JOIN people p ON p.tg_id = r.tg_id WHERE r.status = ? AND p.email LIKE '%@%'").bind(ST.ACTIVE),
       db.prepare('SELECT * FROM reports WHERE seq > ? ORDER BY seq LIMIT 2000').bind(seq),
       db.prepare('SELECT * FROM known WHERE team_id IN (SELECT DISTINCT team_id FROM known WHERE updated > ?) ORDER BY name').bind(since),
       db.prepare('SELECT * FROM finance WHERE updated > ?').bind(since),
-      db.prepare('SELECT * FROM people'),
-      db.prepare('SELECT * FROM roles ORDER BY requested'),
     ]);
-    const [regions, areas, teams, grantRows, reports, knownRows, finance, people, roles] = res.map((r) => r.results || []);
+    const [reports, knownRows, finance] = res.map((r) => r.results || []);
     const grants = grantRows.filter((g) => { const d = roleDef_(g.role_key); return d && d.rank <= RANK.GMAIL; })
       .map((g) => ({ email: String(g.email).toLowerCase(), level: g.level, unitId: g.unit_id || '' }));
     const known = {};

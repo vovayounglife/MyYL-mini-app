@@ -54,6 +54,8 @@ jobs:
             wrangler d1 execute yl-db --remote --file="$f" 2>&1 | tee mig.log || true
             if grep -qiE "error" mig.log && ! grep -qiE "duplicate column" mig.log; then echo "::warning::Міграція $f: перевір лог"; fi
           done
+          # нова версія довідників — сервер перебудує знімок (нові колонки, налаштування)
+          wrangler d1 execute yl-db --remote --command "UPDATE meta SET v = v + 1 WHERE k = 'ver'" || true
 
       - name: Викласти
         id: deploy
