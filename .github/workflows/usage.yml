@@ -30,3 +30,10 @@ jobs:
           curl -s https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data "$Q" > d.json
           jq -c '.errors // empty' d.json
           jq -r '.data.viewer.accounts[0].d1AnalyticsAdaptiveGroups // [] | group_by(.dimensions.date)[] | {date: .[0].dimensions.date, rowsRead: (map(.sum.rowsRead)|add), rowsWritten: (map(.sum.rowsWritten)|add), readQ: (map(.sum.readQueries)|add), writeQ: (map(.sum.writeQueries)|add)} | @json' d.json
+      - name: Найдорожчі запити до бази (24 год)
+        run: |
+          S=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ); E=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          Q=$(jq -nc --arg a "$CF_ACC" --arg s "$S" --arg e "$E" '{query: "query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){d1QueriesAdaptiveGroups(limit:40,filter:{datetime_geq:$s,datetime_leq:$e},orderBy:[sum_rowsRead_DESC]){dimensions{query} count sum{rowsRead rowsWritten queryDurationMs}}}}}", variables: {a:$a,s:$s,e:$e}}')
+          curl -s https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data "$Q" > q.json
+          jq -c '.errors // empty' q.json
+          jq -r '.data.viewer.accounts[0].d1QueriesAdaptiveGroups // [] | .[] | "\(.sum.rowsRead)\t×\(.count)\t\(.dimensions.query[0:230])"' q.json
