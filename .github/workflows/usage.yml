@@ -37,3 +37,10 @@ jobs:
           curl -s https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data "$Q" > q.json
           jq -c '.errors // empty' q.json
           jq -r '.data.viewer.accounts[0].d1QueriesAdaptiveGroups // [] | .[] | "\(.sum.rowsRead)\t×\(.count)\t\(.dimensions.query[0:230])"' q.json
+      - name: Читання бази по годинах (24 год)
+        run: |
+          S=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ); E=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          Q=$(jq -nc --arg a "$CF_ACC" --arg s "$S" --arg e "$E" '{query: "query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){d1AnalyticsAdaptiveGroups(limit:100,filter:{datetimeHour_geq:$s,datetimeHour_leq:$e},orderBy:[datetimeHour_ASC]){dimensions{datetimeHour} sum{rowsRead readQueries}}}}}", variables: {a:$a,s:$s,e:$e}}')
+          curl -s https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data "$Q" > h.json
+          jq -c '.errors // empty' h.json
+          jq -r '.data.viewer.accounts[0].d1AnalyticsAdaptiveGroups // [] | .[] | "HOUR \(.dimensions.datetimeHour)\t\(.sum.rowsRead)\t\(.sum.readQueries)"' h.json
