@@ -1,0 +1,32 @@
+# Використання безкоштовних лімітів Cloudflare (запити, CPU, D1) — лише числа, без особистих даних
+name: Ліміти Cloudflare
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/usage.yml']
+jobs:
+  usage:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: План акаунта і база
+        run: |
+          curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACC/subscriptions" -H "Authorization: Bearer $CF_TOKEN" | jq -c '{ok: .success, err: .errors, subs: [.result[]? | {rate_plan: .rate_plan.id, product: .product.name, price, frequency, state}]}'
+          curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACC/d1/database" -H "Authorization: Bearer $CF_TOKEN" | jq -c '[.result[]? | {name, file_size, num_tables}]'
+      - name: Запити й CPU по днях (7 днів)
+        run: |
+          S=$(date -u -d '7 days ago' +%Y-%m-%d); E=$(date -u -d 'tomorrow' +%Y-%m-%d)
+          Q=$(jq -nc --arg a "$CF_ACC" --arg s "$S" --arg e "$E" '{query: "query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accountTag:$a}){workersInvocationsAdaptive(limit:500,filter:{date_geq:$s,date_lt:$e}){dimensions{date scriptName status} sum{requests errors subrequests} quantiles{cpuTimeP50 cpuTimeP90 cpuTimeP99 cpuTimeMax}}}}}", variables: {a:$a,s:$s,e:$e}}')
+          curl -s https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data "$Q" > w.json
+          jq -c '.errors // empty' w.json
+          jq -r '.data.viewer.accounts[0].workersInvocationsAdaptive // [] | group_by(.dimensions.date)[] | {date: .[0].dimensions.date, requests: (map(.sum.requests)|add), errors: (map(.sum.errors)|add), byStatus: (map({(.dimensions.status): .sum.requests})|add), cpuP50ms: (map(.quantiles.cpuTimeP50)|max/1000), cpuP90ms: (map(.quantiles.cpuTimeP90)|max/1000), cpuP99ms: (map(.quantiles.cpuTimeP99)|max/1000), cpuMaxMs: (map(.quantiles.cpuTimeMax)|max/1000)} | @json' w.json
+      - name: D1 рядки по днях (7 днів)
+        run: |
+          S=$(date -u -d '7 days ago' +%Y-%m-%d); E=$(date -u -d 'tomorrow' +%Y-%m-%d)
+          Q=$(jq -nc --arg a "$CF_ACC" --arg s "$S" --arg e "$E" '{query: "query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accountTag:$a}){d1AnalyticsAdaptiveGroups(limit:500,filter:{date_geq:$s,date_lt:$e}){dimensions{date} sum{readQueries writeQueries rowsRead rowsWritten}}}}}", variables: {a:$a,s:$s,e:$e}}')
+          curl -s https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data "$Q" > d.json
+          jq -c '.errors // empty' d.json
+          jq -r '.data.viewer.accounts[0].d1AnalyticsAdaptiveGroups // [] | group_by(.dimensions.date)[] | {date: .[0].dimensions.date, rowsRead: (map(.sum.rowsRead)|add), rowsWritten: (map(.sum.rowsWritten)|add), readQ: (map(.sum.readQueries)|add), writeQ: (map(.sum.writeQueries)|add)} | @json' d.json
