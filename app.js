@@ -543,7 +543,8 @@
     document.querySelectorAll('.pk-s[data-row]').forEach((x) => { S.pkScroll = S.pkScroll || {}; S.pkScroll[x.dataset.row] = x.scrollLeft; });
     $app.innerHTML = ab + vb + `<main class="main${nav ? '' : ' no-nav'}${enter ? ' enter' : ''}${vb || ab ? ' has-viewbar' : ''}">${view}</main>${nav}` + (S.thanks ? `<div class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="thxT"><div class="modal">
       <div id="thxT" class="thx-text">Дякую тобі за вірність в малому</div>
-      <button type="button" class="thx-btn" data-a="thanksClose" aria-label="Амінь">🙏</button></div></div>` : '');
+      <button type="button" class="thx-btn" data-a="thanksClose" aria-label="Амінь">🙏</button>
+      <div class="grid2" style="margin-top:20px"><button type="button" class="btn ghost" data-a="thanksClose" style="white-space:nowrap">На головну</button><button type="button" class="btn" data-a="thanksMore" style="white-space:nowrap">+ Внести ще</button></div></div></div>` : '');
     document.querySelectorAll('.pk-s[data-row]').forEach((x) => {
       const v = (S.pkScroll || {})[x.dataset.row];
       if (v != null) x.scrollLeft = v;
@@ -2671,7 +2672,15 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
 
   // ───────────── ДІЇ ─────────────
   const A = {};
-  function thank() { S.thanks = true; haptic('success'); render(); }
+  // more — що було внесено, щоб «Внести ще» відкрило ту саму форму (зручно, коли вносиш минулі тижні)
+  function thank(more) { S.thanks = true; S.thxMore = more || null; haptic('success'); render(); }
+  A.thanksMore = () => {
+    const m = S.thxMore; S.thanks = false; S.thxMore = null;
+    S.addFin = false; S.addKnown = false;
+    initAdd(m && m.type, m && m.team);
+    if (m && m.date && S.add.type === m.type) S.add.date = m.date;
+    go('add'); window.scrollTo(0, 0);
+  };
   A.thanksClose = () => { try { tg.HapticFeedback.impactOccurred('medium'); } catch (e) { /* ок */ } S.thanks = false; render(); };
   A.reload = () => { $app.innerHTML = loading(); S.me = null; loadMe(); };
   A.back = back;
@@ -2929,7 +2938,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const backup = { add: JSON.parse(JSON.stringify(a)), week: JSON.parse(JSON.stringify(S.me.week)) };
     weekMark(a.type, a.teamId, 'ok', a.type === 'kr' ? Number(a.hours) || 0 : 0);
     if (a.type === 'club') { S.me.lastClubs = S.me.lastClubs || {}; const prev = S.me.lastClubs[a.teamId]; if (!prev || a.date >= prev.date) S.me.lastClubs[a.teamId] = { date: a.date, none: false, teens: Number(a.teens) || 0, leaders: Number(a.leaders) || 0 }; }
-    go('home'); thank();
+    go('home'); thank({ type: a.type, team: a.teamId, date: a.date });
     try { const res = await api('saveReport', payload); S.me.week = res.week; if (res.myWeek) S.me.myWeek = res.myWeek; S.myStats = null; LS.set('me', S.me); if (S.screen === 'home' && !S.thanks) render(); }
     catch (e) { S.me.week = backup.week; S.add = backup.add; S.thanks = false; S.screen = 'add'; render(); toast('Не вдалося зберегти: ' + e.message, 'error'); }
   };
@@ -2937,7 +2946,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const backup = JSON.parse(JSON.stringify(S.me.week));
     weekMark(d.type, d.team, 'none', 0);
     if (S.screen === 'add') go('home');
-    thank();
+    thank({ type: d.type, team: d.team });
     try { const res = await api('saveReport', { type: d.type, teamId: d.team, mode: 'none' }); S.me.week = res.week; if (res.myWeek) S.me.myWeek = res.myWeek; S.myStats = null; LS.set('me', S.me); if (S.screen === 'home' && !S.thanks) render(); }
     catch (e) { S.me.week = backup; S.thanks = false; render(); toast('Не вдалося зберегти: ' + e.message, 'error'); }
   };
