@@ -19,10 +19,10 @@ jobs:
       - name: Запити й CPU по днях (7 днів)
         run: |
           S=$(date -u -d '7 days ago' +%Y-%m-%d); E=$(date -u -d 'tomorrow' +%Y-%m-%d)
-          Q=$(jq -nc --arg a "$CF_ACC" --arg s "$S" --arg e "$E" '{query: "query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accountTag:$a}){workersInvocationsAdaptive(limit:500,filter:{date_geq:$s,date_lt:$e}){dimensions{date scriptName status} sum{requests errors subrequests} quantiles{cpuTimeP50 cpuTimeP90 cpuTimeP99 cpuTimeMax}}}}}", variables: {a:$a,s:$s,e:$e}}')
+          Q=$(jq -nc --arg a "$CF_ACC" --arg s "$S" --arg e "$E" '{query: "query($a:String!,$s:Date!,$e:Date!){viewer{accounts(filter:{accountTag:$a}){workersInvocationsAdaptive(limit:500,filter:{date_geq:$s,date_lt:$e}){dimensions{date scriptName status} sum{requests errors subrequests} quantiles{cpuTimeP50 cpuTimeP90 cpuTimeP99}}}}}", variables: {a:$a,s:$s,e:$e}}')
           curl -s https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CF_TOKEN" -H 'content-type: application/json' --data "$Q" > w.json
           jq -c '.errors // empty' w.json
-          jq -r '.data.viewer.accounts[0].workersInvocationsAdaptive // [] | group_by(.dimensions.date)[] | {date: .[0].dimensions.date, requests: (map(.sum.requests)|add), errors: (map(.sum.errors)|add), byStatus: (map({(.dimensions.status): .sum.requests})|add), cpuP50ms: (map(.quantiles.cpuTimeP50)|max/1000), cpuP90ms: (map(.quantiles.cpuTimeP90)|max/1000), cpuP99ms: (map(.quantiles.cpuTimeP99)|max/1000), cpuMaxMs: (map(.quantiles.cpuTimeMax)|max/1000)} | @json' w.json
+          jq -r '.data.viewer.accounts[0].workersInvocationsAdaptive // [] | group_by(.dimensions.date)[] | {date: .[0].dimensions.date, requests: (map(.sum.requests)|add), errors: (map(.sum.errors)|add), byStatus: (map({(.dimensions.status): .sum.requests})|add), cpuP50ms: (map(.quantiles.cpuTimeP50)|max/1000), cpuP90ms: (map(.quantiles.cpuTimeP90)|max/1000), cpuP99ms: (map(.quantiles.cpuTimeP99)|max/1000)} | @json' w.json
       - name: D1 рядки по днях (7 днів)
         run: |
           S=$(date -u -d '7 days ago' +%Y-%m-%d); E=$(date -u -d 'tomorrow' +%Y-%m-%d)
