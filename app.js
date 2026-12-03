@@ -338,7 +338,8 @@
     if (screen === 'dirs') { ensurePick('dirs'); loadDirs(); }
     if (screen === 'tasks') { S.tasks.open = o.id || null; S.tasks.form = null; loadTasks(); }
     if (screen === 'polls') { S.polls.form = null; loadPolls(); }
-    if (screen === 'myyl') { S.myyl.open = null; loadMyyl(); }
+    if (screen === 'myyl') { S.myyl.open = null; S.tcard = {}; S.tcEdit = null; loadMyyl(); }
+    if (screen === 'structure') { S.structCard = null; S.tcard = {}; S.tcEdit = null; }
     if (screen === 'broadcast') loadBc();
     if (screen === 'ws') wsEnter(o);
     if (screen === 'report') initReport();
@@ -1348,12 +1349,14 @@
           h += '<div style="padding:4px 16px 12px;border-bottom:1px solid var(--line)">';
           if (rg.canEditAreas) h += `<button type="button" class="link-btn" data-a="structEditArea" data-id="${esc(a.id)}" data-name="${esc(a.name)}">Перейменувати ерію</button>`;
           h += a.teams.length ? a.teams.map((tm) => `<div class="row" style="padding:8px 0;border-top:1px solid var(--line);gap:8px">
-              <span class="grow"><span class="b" style="display:block${tm.state === 'closed' ? ';opacity:.55' : ''}">${esc(tm.name)}${tm.dir ? ` <span class="tag" style="font-size:11px;padding:1px 7px">${esc(tm.dir)}</span>` : ''}</span><span class="xs muted">${tm.people} ${tm.people % 10 === 1 && tm.people % 100 !== 11 ? 'людина' : 'людей'}</span></span>${ST_TAG[tm.state]}
+              <span class="grow" role="button" tabindex="0" style="cursor:pointer" data-a="structCard" data-id="${esc(tm.id)}"><span class="b" style="display:block${tm.state === 'closed' ? ';opacity:.55' : ''}">${S.structCard === tm.id ? '▾ ' : '▸ '}${esc(tm.name)}${tm.dir ? ` <span class="tag" style="font-size:11px;padding:1px 7px">${esc(tm.dir)}</span>` : ''}</span><span class="xs muted">${tm.people} ${tm.people % 10 === 1 && tm.people % 100 !== 11 ? 'людина' : 'людей'}</span></span>${ST_TAG[tm.state]}
               ${a.canEditTeams ? `<button type="button" class="btn ghost sm" style="min-height:36px;padding:0 10px" data-a="structEditTeam" data-id="${esc(tm.id)}" data-name="${esc(tm.name)}" data-dir="${esc(tm.dir || '')}">Змінити</button>
               ${tm.state === 'active' ? `<button type="button" class="btn ghost sm" style="min-height:36px;padding:0 10px" data-a="structTeamState" data-id="${esc(tm.id)}" data-s="closed" data-name="${esc(tm.name)}">Закрити</button>`
                 : `<button type="button" class="btn teal sm" style="min-height:36px;padding:0 10px" data-a="structTeamState" data-id="${esc(tm.id)}" data-s="active" data-name="${esc(tm.name)}">${tm.state === 'pending' ? 'Активувати' : 'Відкрити'}</button>`}
               <button type="button" class="icon-btn" style="width:36px;height:36px;color:var(--pink)" data-a="structDel" data-id="${esc(tm.id)}" data-name="${esc(tm.name)}" aria-label="Видалити команду ${esc(tm.name)}">✕</button>` : ''}</div>`).join('')
             : '<div class="small muted" style="padding:8px 0">Команд ще немає</div>';
+          // натиснули на команду — її картка під списком ерії
+          if (S.structCard && a.teams.some((x) => x.id === S.structCard)) h += `<div style="margin-top:8px" id="structCardBox">${teamCardHtml(S.structCard)}</div>`;
           if (a.canEditTeams) h += `<button type="button" class="btn sec2 sm" style="width:100%;margin-top:8px" data-a="structNewTeam" data-id="${esc(a.id)}" data-name="${esc(a.name)}">+ Нова команда</button>`;
           h += '</div>';
         }
@@ -1527,6 +1530,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
           <div class="li small muted" data-empty>Нічого не знайдено</div></div>`;
     }
     h += '<div id="myylMain" style="display:contents">';
+    if (u.level === 'team') h += teamCardHtml(u.id);
     // люди цього рівня
     h += `<div class="sec">${LV_PEOPLE[u.level]}</div>`;
     if (!u.people.length) h += `<div class="empty small">${u.level === 'team' ? 'У команді ще нікого немає' : 'На цьому рівні ще немає людей з ролями'}</div>`;
@@ -2539,7 +2543,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     S.tcard = S.tcard || {};
     S.tcard[id] = { busy: true };
     try { S.tcard[id] = { d: await api('teamCard', { teamId: id }) }; } catch (e) { S.tcard[id] = { err: e.message }; }
-    if (S.screen === 'team') render();
+    if (['team', 'myyl', 'structure'].indexOf(S.screen) >= 0) render();
   }
   function teamCardHtml(id) {
     S.tcard = S.tcard || {};
@@ -2772,6 +2776,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.back = back;
   A.tab = (d) => go(d.s);
   A.tabGo = (d) => go(d.s);
+  A.structCard = (d) => { S.tcEdit = null; S.structCard = S.structCard === d.id ? null : d.id; render(); if (S.structCard) setTimeout(() => { const el = document.getElementById('structCardBox'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 60); };
   A.tcEdit = (d) => { const C = (S.tcard || {})[d.id]; if (!C || !C.d) return; S.tcEdit = { id: d.id, phase: C.d.phase, founded: C.d.founded, info: Object.assign({}, C.d.info) }; render(); };
   A.tcPhase = (d) => { S.tcEdit.phase = d.v; render(); };
   A.tcCancel = () => { S.tcEdit = null; render(); };
