@@ -159,7 +159,7 @@ const NEEDS = {
   clubPage: { log: 'week', clubs: true, plans: 'team', ideas: true }, clubPlanSave: { clubs: true, plans: 'team' }, clubPlanDone: { log: 'week', ck: true, clubs: true, plans: 'team' },
   clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true }, ideaBankDel: {}, trashList: { trash: true }, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
   saveReport: { log: 'week', ck: true }, knownList: { known: true }, knownSave: { known: true }, knownArchive: { known: true }, knownBulk: { known: true }, knownStage: { known: true },
-  teamMembers: {}, financeGet: { finance: true }, financeSave: { finance: true },
+  teamMembers: {}, teamCard: { clubs: true }, teamCardSave: {}, financeGet: { finance: true }, financeSave: { finance: true },
   finTx: { finance: true, ftx: true }, finTxAdd: { finance: true, ftx: true }, finTxDelete: { finance: true, ftx: true },
   events: { events: true }, eventSave: { events: true }, eventDelete: { events: true }, rsvp: { events: true },
   structureTree: {}, roleTitle: {}, areaSave: {}, teamSave: {}, teamDelete: { usage: true }, stats: { log: 'stats', clubs: true }, clubEdit: { clubs: true }, clubDelete: { clubs: true }, dupes: {}, dupMerge: {}, dupSkip: {}, clubPick: {}, bugSend: {}, bugs: { bugs: true }, bugDone: { bugs: true }, nudge: { log: 'week' },
@@ -323,7 +323,7 @@ class Store {
     perms.forEach((r) => { b.perms[r.unit + '|' + r.role_key + '|' + r.perm] = Number(r.val) ? 1 : 0; });
     b.regions = regions.map((r) => ({ id: r.id, name: r.name }));
     b.areas = areas.map((r) => ({ id: r.id, regionId: r.region_id, name: r.name }));
-    b.teams = teams.map((r) => ({ id: r.id, areaId: r.area_id, name: r.name, state: r.state, active: r.state === 'active', known: Number(r.known) || 0, dir: r.dir || '' }));
+    b.teams = teams.map((r) => ({ id: r.id, areaId: r.area_id, name: r.name, state: r.state, active: r.state === 'active', known: Number(r.known) || 0, dir: r.dir || '', founded: r.founded || '', phase: TEAM_PHASE[r.phase] ? r.phase : 'active', info: (() => { try { return r.info ? JSON.parse(r.info) : {}; } catch (e) { return {}; } })() }));
     b.people = {};
     people.forEach((r) => { b.people[r.tg_id] = personFromRow(r); });
     b.roles = roles.map(roleFromRow).filter(Boolean);
@@ -1742,6 +1742,40 @@ function refreshKnownCount_(teamId) {
 }
 
 // ── склад команди ──
+// ── картка команди ──
+const TEAM_PHASE = { active: 'Активна', growing: 'Розвивається', paused: 'На паузі' };
+const TEAM_INFO = ['day', 'time', 'place', 'church', 'note'];
+function teamCardCan_(c, teamId) {
+  return isSuper_(c) || teamRank_(c, teamId) <= RANK.CLUB || c.roles.some((r) => r.level !== 'team' && r.rank <= RANK.APPROVE && covers_(r, 'team', teamId));
+}
+API.teamCard = function (c, d) {
+  const id = str_(d.teamId), st = loadStruct_(), t = st.team[id];
+  if (!t || !(canViewTeam_(c, id) || isSuper_(c))) deny_();
+  const area = st.area[t.areaId] || {}, reg = st.region[area.regionId] || {};
+  const roles = loadRoles_().filter((r) => r.level === 'team' && r.unitId === id && r.status === ST.ACTIVE);
+  const caps = roles.filter((r) => r.key === 'CAPTAIN').map((r) => (getPerson_(r.tgId) || {}).name || r.name).filter(Boolean);
+  const ppl = {}; roles.forEach((r) => { ppl[r.tgId] = true; });
+  const last = (S.clubs || []).filter((x) => x.teamId === id && x.mode !== MODE.none)[0];
+  const y = Number(t.founded) || 0, now = Number(kyivDay(new Date()).slice(0, 4));
+  return { id: id, name: t.name, area: area.name || '', region: reg.name || '', dir: t.dir || '', founded: t.founded || '', years: y ? now - y : null,
+    phase: t.phase, phaseLabel: TEAM_PHASE[t.phase], info: t.info || {}, captains: caps, people: Object.keys(ppl).length, known: t.known || 0,
+    lastClub: last ? { date: last.date, teens: last.count } : null, canEdit: teamCardCan_(c, id), phases: TEAM_PHASE };
+};
+API.teamCardSave = function (c, d) {
+  const id = str_(d.teamId), t = loadStruct_().team[id];
+  if (!t) bad_('Команду не знайдено.');
+  if (!teamCardCan_(c, id)) deny_('Змінювати картку можуть капітан, адмін команди та керівники вище.');
+  const now = Number(kyivDay(new Date()).slice(0, 4));
+  const y = str_(d.founded);
+  if (y && !(/^\d{4}$/.test(y) && Number(y) >= 1990 && Number(y) <= now)) bad_('Рік заснування — чотири цифри, від 1990 до ' + now + '.');
+  const phase = TEAM_PHASE[d.phase] ? d.phase : 'active';
+  const info = {}; TEAM_INFO.forEach((k) => { const v = clipN_(d.info && d.info[k], k === 'note' ? 500 : 120); if (v) info[k] = v; });
+  S.run('UPDATE teams SET founded = ?, phase = ?, info = ? WHERE id = ?', [y, phase, JSON.stringify(info), id], true);
+  const bt = S.b.teams.filter((x) => x.id === id)[0];
+  if (bt) { bt.founded = y; bt.phase = phase; bt.info = info; }
+  return { ok: true };
+};
+
 API.teamMembers = function (c, d) {
   const teams = pickTeams_(c, d, canViewTeam_);
   // вищі одиниці з вибору — показуємо їхній «офіс» (ролі рівня регіону / ерії / країни)

@@ -750,3 +750,5 @@ html.dark .wth { background: color-mix(in srgb, var(--dc) 30%, transparent); col
 .rsvp3 button.on.yes { background: var(--teal); border-color: var(--teal); color: #fff; }
 .rsvp3 button.on.maybe { background: #f4b740; border-color: #f4b740; color: #3a2600; }
 .rsvp3 button.on.no { background: #e9e4df; border-color: #c9c1b9; color: #5b524a; }
+.tcard { gap: 6px; }
+.tph { color: #fff; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px; white-space: nowrap; }

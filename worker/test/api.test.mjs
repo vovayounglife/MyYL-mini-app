@@ -1384,5 +1384,16 @@ console.log('   тижневих нагадувань:', rem.length, rem.map((s)
 const capMsg = rem.find((s) => s.chat_id === '4');
 ok(!capMsg && !rem.some((s) => /Мала група|Контактна/.test(s.text)) && rem.every((s) => /Клуб/.test(s.text)), 'тижневе нагадування: лише клуб, і лише якщо не здано');
 ok(evr.length === 2, 'нагадування про подію двом учасникам');
+// ── картка команди ──
+{
+  let r = await api(CAP, 'teamCardSave', { teamId: capTeam.id, founded: '2019', phase: 'growing', info: { day: 'Пʼятниця', time: '18:00', place: 'Школа №5', note: 'Перша команда в місті' } });
+  ok(r.ok, 'капітан заповнив картку');
+  r = await api(SUG, 'teamCard', { teamId: capTeam.id });
+  ok(r.ok && r.data.founded === '2019' && r.data.phase === 'growing' && r.data.info.place === 'Школа №5' && r.data.years >= 7 && !r.data.canEdit, 'сахарок бачить картку, але не редагує');
+  r = await api(SUG, 'teamCardSave', { teamId: capTeam.id, phase: 'paused' });
+  ok(!r.ok, 'сахарок не змінює картку');
+  r = await api(CAP, 'teamCardSave', { teamId: capTeam.id, founded: '1800' });
+  ok(!r.ok, 'неправильний рік');
+}
 console.log(fails ? fails + ' FAILED' : 'ALL OK (cron)');
 if (fails) process.exit(1);

@@ -318,7 +318,7 @@
     if (screen === 'add') { if (o.type) { S.addKnown = false; S.addFin = false; } S.fx.data = null; initAdd(o.type, o.teamId); }
     if (screen === 'stats') { if (o.scope) setPick('stats', o.scope); ensurePick('stats'); if (o.cat) S.stats.cat = o.cat; if (S.stats.cat === 'my') loadMyStats(); else loadStats(); }
     if (screen === 'known') { S.known.detail = null; S.known.edit = null; S.known.bulk = null; if (S.known.mode === 'browse') ensurePick('known', ownTeamKeys('known')); loadKnown(); }
-    if (screen === 'team') { S.team.open = null; S.team.sel = null; ensurePick('team', ownTeamKeys('team')); loadTeam(); }
+    if (screen === 'team') { S.team.open = null; S.team.sel = null; S.tcEdit = null; S.tcard = {}; ensurePick('team', ownTeamKeys('team')); loadTeam(); }
     if (screen === 'finance') { ensurePick('finance', ownTeamKeys('finance')); loadFin(); }
     if (screen === 'requests') loadReqs();
     if (screen === 'perms') loadPerms();
@@ -2504,9 +2504,12 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     let h = header('Склад команди', pickLabel('team'), canAdd ? `<button type="button" class="icon-btn accent" data-a="memberNew" aria-label="Додати людей">${icon('plus', 22)}</button>` : '');
     h += picker('team');
     if (!t.list) return h + loading();
-    if (!t.list.length) return h + '<div class="empty">Тут ще нікого немає</div>';
     const groups = [];
     t.list.forEach((p) => { const g = groups[groups.length - 1]; if (g && g.id === p.teamId) g.list.push(p); else groups.push({ id: p.teamId, name: p.team, list: [p] }); });
+    // одна команда — її картка зверху
+    const one = groups.length === 1 ? groups[0].id : singleTeamPick('team');
+    if (one) h += teamCardHtml(one);
+    if (!t.list.length) return h + '<div class="empty">Тут ще нікого немає</div>';
     const regN = (l) => l.filter((p) => p.registered !== false).length;
     const canBulk = t.list.some((p) => p.canDrop), selM = !!t.sel;
     if (groups.length === 1 || canBulk) h += `<div class="row between" style="gap:8px"><span class="small muted">${groups.length === 1 ? g0Line(groups[0], regN) : ''}</span>${canBulk ? `<button type="button" class="link-btn small" data-a="teamSelMode">${selM ? 'Скасувати' : '☑ Вибрати кількох'}</button>` : ''}</div>`;
@@ -2527,6 +2530,50 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (nSel) h += `<div class="bank-del"><span class="grow small">Вибрано: <b>${nSel}</b></span><button type="button" class="btn sec2 sm danger-t" data-a="teamDelSel">🗑 Видалити зі складу</button></div>`;
     return h;
   };
+
+  // ───────────── КАРТКА КОМАНДИ ─────────────
+  const TPH = { active: ['Активна', '#1f9d6b'], growing: ['Розвивається', '#e0952b'], paused: ['На паузі', '#8a8178'] };
+  const TDAYS = ['Понеділок', 'Вівторок', 'Середа', 'Четвер', 'Пʼятниця', 'Субота', 'Неділя'];
+  function singleTeamPick(scr) { const k = ((S.pick[scr] || {}).keys || []); return k.length === 1 && String(k[0]).indexOf('t:') === 0 ? String(k[0]).slice(2) : ''; }
+  async function loadTeamCard(id) {
+    S.tcard = S.tcard || {};
+    S.tcard[id] = { busy: true };
+    try { S.tcard[id] = { d: await api('teamCard', { teamId: id }) }; } catch (e) { S.tcard[id] = { err: e.message }; }
+    if (S.screen === 'team') render();
+  }
+  function teamCardHtml(id) {
+    S.tcard = S.tcard || {};
+    const C = S.tcard[id];
+    if (!C) { loadTeamCard(id); return '<div class="card tcard"><div class="small muted">Завантажую картку команди…</div></div>'; }
+    if (C.err || C.busy) return C.err ? '' : '<div class="card tcard"><div class="small muted">Завантажую картку команди…</div></div>';
+    const d = C.d, E = S.tcEdit && S.tcEdit.id === id ? S.tcEdit : null, ph = TPH[d.phase] || TPH.active;
+    if (E) {
+      const yNow = new Date().getFullYear();
+      return `<div class="card col tcard"><h2>${esc(d.name)} · картка</h2>
+        <div class="f"><span class="small muted">Статус</span><div class="seg">${Object.keys(TPH).map((k) => `<button type="button" class="${E.phase === k ? 'on' : ''}" data-a="tcPhase" data-v="${k}">${TPH[k][0]}</button>`).join('')}</div></div>
+        <label class="f"><span>Рік заснування</span><input class="in" type="number" inputmode="numeric" min="1990" max="${yNow}" placeholder="напр. 2019" data-bind="tcEdit.founded" value="${esc(E.founded)}"></label>
+        <div class="grid2"><label class="f"><span>День клубу</span><select class="in" data-bind="tcEdit.info.day"><option value="">—</option>${TDAYS.map((x) => `<option${E.info.day === x ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
+          <label class="f"><span>Час</span><input class="in" type="time" data-bind="tcEdit.info.time" value="${esc(E.info.time || '')}"></label></div>
+        <label class="f"><span>Де збираєтесь</span><input class="in" type="text" maxlength="120" placeholder="школа, кафе, церква…" data-bind="tcEdit.info.place" value="${esc(E.info.place || '')}"></label>
+        <label class="f"><span>Церква-партнер</span><input class="in" type="text" maxlength="120" data-bind="tcEdit.info.church" value="${esc(E.info.church || '')}"></label>
+        <label class="f"><span>Нотатка</span><textarea class="in" rows="2" maxlength="500" placeholder="Коротко про команду" data-bind="tcEdit.info.note">${esc(E.info.note || '')}</textarea></label>
+        <div class="grid2"><button type="button" class="btn" data-a="tcSave">${icon('check', 18)} Зберегти</button><button type="button" class="btn ghost" data-a="tcCancel">Скасувати</button></div></div>`;
+    }
+    const I = d.info || {}, rows = [
+      ['Рік заснування', d.founded ? d.founded + (d.years > 0 ? ' · ' + plural(d.years, 'рік', 'роки', 'років') : d.years === 0 ? ' · цього року' : '') : ''],
+      ['Ерія', [d.area, d.region].filter(Boolean).join(' · ')],
+      ['Капітан', d.captains.join(', ')],
+      ['Клуб', [I.day, I.time].filter(Boolean).join(', ')],
+      ['Де', I.place], ['Церква', I.church],
+      ['Склад', plural(d.people, 'людина', 'людини', 'людей') + ' · ' + plural(d.known, 'знаний', 'знаних', 'знаних')],
+      ['Останній клуб', d.lastClub ? fmtDay(d.lastClub.date) + (d.lastClub.teens ? ' · ' + d.lastClub.teens + ' підл.' : '') : 'ще не було звітів'],
+    ].filter((x) => x[1]);
+    return `<div class="card col tcard"><div class="row between" style="gap:8px"><div><div class="b" style="font-size:18px">${esc(d.name)}</div>${d.dir ? `<div class="xs muted">${esc(d.dir)}</div>` : ''}</div>
+      <span class="tph" style="background:${ph[1]}">${ph[0]}</span></div>
+      ${rows.map((x) => `<div class="kv"><span>${x[0]}</span><span>${esc(x[1])}</span></div>`).join('')}
+      ${I.note ? `<div class="small" style="white-space:pre-line">${esc(I.note)}</div>` : ''}
+      ${d.canEdit ? `<button type="button" class="btn sm sec2" data-a="tcEdit" data-id="${esc(id)}">✏️ ${d.founded ? 'Змінити картку' : 'Заповнити картку'}</button>` : ''}</div>`;
+  }
 
   function g0Line(g, regN) { const n = regN(g.list); return g.list.length + ' ' + (g.list.length === 1 ? 'людина' : g.list.length < 5 && g.list.length > 1 ? 'людини' : 'людей') + (n < g.list.length ? ' · у MyYL ' + n : ''); }
 
@@ -2725,6 +2772,14 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.back = back;
   A.tab = (d) => go(d.s);
   A.tabGo = (d) => go(d.s);
+  A.tcEdit = (d) => { const C = (S.tcard || {})[d.id]; if (!C || !C.d) return; S.tcEdit = { id: d.id, phase: C.d.phase, founded: C.d.founded, info: Object.assign({}, C.d.info) }; render(); };
+  A.tcPhase = (d) => { S.tcEdit.phase = d.v; render(); };
+  A.tcCancel = () => { S.tcEdit = null; render(); };
+  A.tcSave = async () => {
+    const E = S.tcEdit;
+    const r = await run(() => api('teamCardSave', { teamId: E.id, phase: E.phase, founded: String(E.founded || '').trim(), info: E.info }), 'Картку збережено');
+    if (r) { S.tcEdit = null; loadTeamCard(E.id); }
+  };
   // ── наш клуб ──
   A.clubGo = (d) => { if (S.club.teamId !== d.t) { S.club.data = null; S.club.archOpen = null; S.club.archAll = false; } S.club.teamId = d.t; go('club'); };
   A.clubTeam = async (d) => {
