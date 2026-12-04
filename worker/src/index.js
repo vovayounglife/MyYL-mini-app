@@ -4580,10 +4580,21 @@ async function handleAdmin(req, env, ctx, url) {
     // нормалізованого тексту (публічні логи не бачать імен); відповідь — тільки числа.
     const norm = (x) => String(x || '').toLowerCase().replace(/[ʼ'’`]/g, '').replace(/ё/g, 'е').split(/\s+/).filter(Boolean).sort().join(' ');
     const [people, teams] = await Promise.all([db.prepare('SELECT tg_id, name FROM people').all(), db.prepare('SELECT id, name FROM teams').all()]);
-    const hit = async (rows, h, f) => { const o = []; for (const r of rows) if ((await sha256hex_(norm(f(r)))) === h) o.push(r); return o; };
-    const tm = await hit(teams.results || [], String(body.team || ''), (r) => r.name);
-    const fr = await hit(people.results || [], String(body.from || ''), (r) => r.name);
-    const to = await hit(people.results || [], String(body.to || ''), (r) => r.name);
+    // h — хеш усього імені або масив хешів окремих слів (хоч одне слово з кожної групи [варіанти написання])
+    const hit = async (rows, h, f) => {
+      const o = [];
+      for (const r of rows) {
+        const nm = norm(f(r));
+        if (typeof h === 'string') { if ((await sha256hex_(nm)) === h) o.push(r); continue; }
+        const ws = await Promise.all(nm.split(' ').map((w) => sha256hex_(w)));
+        if ((h || []).every((g) => (Array.isArray(g) ? g : [g]).some((x) => ws.indexOf(x) >= 0))) o.push(r);
+      }
+      return o;
+    };
+    const arg = (x) => (Array.isArray(x) ? x : String(x || ''));
+    const tm = await hit(teams.results || [], arg(body.team), (r) => r.name);
+    const fr = await hit(people.results || [], arg(body.from), (r) => r.name);
+    const to = await hit(people.results || [], arg(body.to), (r) => r.name);
     const out = { teams: tm.length, from: fr.length, to: to.length };
     if (tm.length !== 1 || fr.length !== 1 || to.length !== 1) return json({ ok: false, out: out, error: 'ambiguous' });
     const T = tm[0].id, F = fr[0], U = to[0];
