@@ -4717,6 +4717,17 @@ async function handleAdmin(req, env, ctx, url) {
       o.unmatchedNobody = o.unmatched - o.unmatchedAmbiguous;
       return o;
     });
+    // розбір одного імені: хеш слова (напр. імені) — скільки рядків, чи є така людина в команді/базі, які в неї ролі
+    if (body.word) {
+      const W = String(body.word);
+      const toks = await Promise.all(rows.map(async (r) => { for (const t of nameToks_(r.leader)) if ((await sha256hex_(t)) === W) return true; return false; }));
+      const mine = rows.filter((r, i) => toks[i]);
+      const people = [];
+      for (const id of Object.keys(S0.b.people)) { const n = S0.b.people[id].name || ''; for (const t of nameToks_(n)) if ((await sha256hex_(t)) === W) { people.push(id); break; } }
+      out.word = use(S0, () => ({ rows: mine.length, matched: mine.filter((r) => leaderWho_(r.leader, r.team_id).length).length, teams: uniq_(mine.map((r) => r.team_id)).length,
+        people: people.length, ppl: people.map((id) => ({ roles: loadRoles_().filter((x) => x.tgId === id).map((x) => x.level + ':' + x.status + (mine.some((r) => r.team_id === x.unitId) ? ':тієї ж команди' : '')),
+          sameFullName: mine.some((r) => { const sc = nameScore_(r.leader, S0.b.people[id].name); return sc.alike || sc.s >= 2; }) })) }));
+    }
     return json({ ok: true, out: out });
   }
   if (action === 'clog') {
