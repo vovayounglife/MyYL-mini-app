@@ -759,3 +759,7 @@ html.dark .wth { background: color-mix(in srgb, var(--dc) 30%, transparent); col
 .duty-r { font-size: 16px; }
 .wtabs-top button { font-size: 14px; font-weight: 700; min-height: 44px; }
 .wtabs-top + .wtabs { margin-top: -4px; }
+.kcard.ksel-on { outline: 2px solid var(--teal); outline-offset: -2px; }
+.kck { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 6px; border: 2px solid var(--teal); margin-right: 6px; font-size: 12px; color: #fff; vertical-align: -3px; }
+.ksel-on .kck { background: var(--teal); }
+.ksel-bar { position: sticky; top: 8px; z-index: 5; gap: 8px; }

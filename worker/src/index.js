@@ -158,7 +158,7 @@ const NEEDS = {
   me: { log: 'week', events: true, tp: true, ck: true, bugCount: true, lastClubs: true, plans: 'open' },
   clubPage: { log: 'week', clubs: true, plans: 'team', ideas: true }, clubPlanSave: { clubs: true, plans: 'team' }, clubPlanDone: { log: 'week', ck: true, clubs: true, plans: 'team' },
   clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true }, ideaBankDel: {}, trashList: { trash: true }, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
-  saveReport: { log: 'week', ck: true }, knownList: { known: true }, knownSave: { known: true }, knownArchive: { known: true }, knownBulk: { known: true }, knownStage: { known: true },
+  saveReport: { log: 'week', ck: true }, knownList: { known: true }, knownSave: { known: true }, knownArchive: { known: true }, knownBulk: { known: true }, knownStage: { known: true }, knownMany: { known: true },
   teamMembers: {}, teamCard: { clubs: true }, teamCardSave: {}, financeGet: { finance: true }, financeSave: { finance: true },
   finTx: { finance: true, ftx: true }, finTxAdd: { finance: true, ftx: true }, finTxDelete: { finance: true, ftx: true },
   events: { events: true }, eventSave: { events: true }, eventDelete: { events: true }, rsvp: { events: true },
@@ -230,6 +230,10 @@ async function runAs_(S, tgUser, action, d, viewAs, actAs) {
       if (!d.mine) await S.loadKnownTeams(unitTeams_(S.b, d));
       const rid = str_(d.id || (d.item && d.item.id));
       if (rid) await S.loadKnownRow(rid);
+      if (Array.isArray(d.ids) && d.ids.length) {
+        const ids = d.ids.map(String).slice(0, 300);
+        S.knownRows = ((await S.db.prepare('SELECT * FROM known WHERE id IN (' + ids.map(() => '?').join(',') + ')').bind(...ids).all()).results) || [];
+      }
     }
     if (need.finance) {
       const ids = unitTeams_(S.b, d);
@@ -1735,6 +1739,27 @@ API.knownArchive = function (c, d) {
   trash_(c, 'known', r.name || '', r, { info: 'прибрано зі «Знаних»', teamId: r.team_id || '' });
   if (r.team_id) refreshKnownCount_(r.team_id);
   return { ok: true };
+};
+
+// кілька знаних галочками: перенести в іншу колонку або прибрати
+API.knownMany = function (c, d) {
+  const rows = (S.knownRows || []).filter((r) => r.active);
+  if (!rows.length) bad_('Нікого не вибрано.');
+  const bad = rows.filter((r) => !canRowEdit_(c, r));
+  if (bad.length) deny_('Частину вибраних змінювати не можна: ' + bad.length + '.');
+  const now = nowIso(), teams = {};
+  if (d.op === 'stage') {
+    if (!stageOk_(d.stage)) bad_('Невідомий етап.');
+    rows.forEach((r) => S.run('UPDATE known SET stage = ?, updated = ? WHERE id = ?', [d.stage, now, r.id]));
+  } else if (d.op === 'archive') {
+    rows.forEach((r) => {
+      S.run('UPDATE known SET active = 0, updated = ? WHERE id = ?', [now, r.id]);
+      trash_(c, 'known', r.name || '', r, { info: 'прибрано зі «Знаних» (кілька разом)', teamId: r.team_id || '' });
+      if (r.team_id) teams[r.team_id] = true;
+    });
+    Object.keys(teams).forEach(refreshKnownCount_);
+  } else bad_('Невідома дія.');
+  return { n: rows.length };
 };
 
 function refreshKnownCount_(teamId) {

@@ -339,6 +339,22 @@ const marko = r.data.find((x) => x.name === 'Марко Іванюк');
 ok(r.data.length === 5 && marko && marko.stage === 'friends' && r.data.find((x) => x.name === 'Оля Підліток').stage === 'meet', 'знані: етапи збережено');
 r = await api(LEAD, 'knownStage', { teamId: capTeam.id, id: marko.id, stage: 'grow' });
 ok(r.ok, 'знані: зміна етапу');
+// ── знані: кілька галочками ──
+{
+  let r = await api(LEAD, 'knownBulk', { teamId: capTeam.id, names: 'Тимчасовий Один\nТимчасовий Два', stage: 'meet' });
+  r = await api(LEAD, 'knownList', { teamId: capTeam.id });
+  const ids = r.data.filter((x) => /^Тимчасовий/.test(x.name)).map((x) => x.id);
+  r = await api(LEAD, 'knownMany', { teamId: capTeam.id, ids: ids, op: 'stage', stage: 'grow' });
+  ok(r.ok && r.data.n === 2, 'знані: двох перенесено в іншу колонку');
+  r = await api(LEAD, 'knownList', { teamId: capTeam.id });
+  ok(r.data.filter((x) => /^Тимчасовий/.test(x.name)).every((x) => x.stage === 'grow'), 'знані: етап змінено обом');
+  r = await api(SUG, 'knownMany', { teamId: capTeam.id, ids: ids, op: 'archive' });
+  r = await api(LEAD, 'knownMany', { teamId: capTeam.id, ids: ids, op: 'archive' });
+  ok(r.ok && r.data.n === 2, 'знані: двох прибрано разом');
+  r = await api(LEAD, 'knownList', { teamId: capTeam.id });
+  ok(!r.data.some((x) => /^Тимчасовий/.test(x.name)), 'знані: їх більше немає в списку');
+}
+
 r = await api(LEAD, 'knownSave', { teamId: capTeam.id, item: Object.assign({}, marko, { phone: '0501112233', stage: 'own' }) });
 r = await api(LEAD, 'knownList', { teamId: capTeam.id });
 ok(r.data.find((x) => x.id === marko.id).stage === 'own' && r.data.find((x) => x.id === marko.id).phone === '0501112233', 'знані: редагування контактів і етапу');
