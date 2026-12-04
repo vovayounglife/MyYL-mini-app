@@ -4601,13 +4601,18 @@ async function handleAdmin(req, env, ctx, url) {
     const fw = norm(F.name).split(' '), uw = norm(U.name).split(' ');
     const own = fw.filter((w) => uw.indexOf(w) < 0); // слова, що є лише в імені «від кого» (прізвище)
     const rows = ((await db.prepare('SELECT id, author_id, leader FROM known WHERE team_id = ? AND active = 1').bind(T).all()).results) || [];
-    const byAuthor = rows.filter((r) => String(r.author_id) === String(F.tg_id));
+    const all = ((await db.prepare('SELECT id, team_id, prev_team, active FROM known WHERE author_id = ?').bind(String(F.tg_id)).all()).results) || [];
+    out.authorAll = all.length; out.authorActive = all.filter((r) => r.active).length;
+    out.authorHere = all.filter((r) => r.team_id === T).length; out.authorPrevHere = all.filter((r) => r.team_id !== T && r.prev_team === T).length;
+    out.authorElsewhere = all.filter((r) => r.team_id && r.team_id !== T).length; out.authorNoTeam = all.filter((r) => !r.team_id).length;
+    // знані цієї команди: ті, що вже тут, і ті, що пішли разом із людиною (prev_team = команда)
+    const byAuthor = all.filter((r) => r.team_id === T || (!r.team_id && r.prev_team === T) || (body.withPrev && r.prev_team === T));
     const byLeader = rows.filter((r) => { const w = norm(r.leader).split(' ').filter(Boolean); return w.length && own.some((x) => w.indexOf(x) >= 0) && w.every((x) => fw.indexOf(x) >= 0); });
     out.active = rows.length; out.byAuthor = byAuthor.length; out.byLeader = byLeader.length;
     out.toInTeam = !!(await db.prepare("SELECT 1 FROM roles WHERE tg_id = ? AND level = 'team' AND unit_id = ? AND status = ?").bind(U.tg_id, T, ST.ACTIVE).first());
     if (!body.apply) return json({ ok: true, dry: true, out: out });
     const now = nowIso(), q = [];
-    byAuthor.forEach((r) => q.push(db.prepare('UPDATE known SET author_id = ?, updated = ? WHERE id = ?').bind(String(U.tg_id), now, r.id)));
+    byAuthor.forEach((r) => q.push(db.prepare("UPDATE known SET author_id = ?, team_id = ?, prev_team = '', updated = ? WHERE id = ?").bind(String(U.tg_id), T, now, r.id)));
     byLeader.forEach((r) => q.push(db.prepare('UPDATE known SET leader = ?, updated = ? WHERE id = ?').bind(U.name, now, r.id)));
     if (q.length) await db.batch(q);
     out.updated = q.length;
@@ -4922,6 +4927,14 @@ Store.prototype.loadWs = async function (wsId) {
   kv.forEach((r) => { W.kv[r.k] = wsJson_(r.v, null); W.kvAt[r.k] = r.updated || ''; });
   W.log = lg.map((r) => ({ ts: r.ts, tgId: r.tg_id || '', name: r.name || '', text: r.text || '', card: r.card_id || '' }));
   cc.forEach((r) => { W.cc[r.card_id] = Number(r.n) || 0; });
+  // особисті задачі: простір 'p:<tg_id>' створюється сам, учасник — лише власник
+  if (!W.row && wsPersonal_(wsId)) {
+    const now = nowIso(), owner = wsId.slice(2);
+    W.row = { id: wsId, name: 'Особисті задачі', region: '', created: now };
+    this.run('INSERT OR IGNORE INTO ws (id, name, region, created) VALUES (?,?,?,?)', [wsId, W.row.name, '', now]);
+    W.members = [{ tgId: owner, role: 'admin', pkey: '', area: '', added: now }];
+    this.run('INSERT OR IGNORE INTO ws_members (ws, tg_id, role, pkey, area, added) VALUES (?,?,?,?,?,?)', [wsId, owner, 'admin', '', '', now]);
+  }
   // перша дошка зʼявляється сама
   if (W.row && !W.boards.length) {
     const bid = 'b' + uid_(), now = nowIso();
@@ -5032,7 +5045,8 @@ function wsAnalyticsLive_() {
 
 // простір спершу закритий: його бачить лише той, хто має найвищі права в MyYL; команді відкривається окремою кнопкою
 function wsOpenMap_(rows) { const o = {}; (rows || []).forEach((r) => { o[r.ws] = !!(wsJson_(r.v, {}) || {}).on; }); return o; }
-const wsIsOpen_ = () => !!(S.ws && S.ws.kv.open && S.ws.kv.open.on);
+const wsIsOpen_ = () => !!(S.ws && (wsPersonal_(S.ws.id) || (S.ws.kv.open && S.ws.kv.open.on)));
+const wsPersonal_ = (id) => String(id || '').indexOf('p:') === 0;
 const isSuperId_ = (id) => loadRoles_().some((r) => r.tgId === String(id) && r.status === ST.ACTIVE && r.key === 'SUPER');
 // у «Ще» й на головній: у яких просторах людина і скільки її задач горить
 function wsMineOut_(c) {
@@ -5040,7 +5054,7 @@ function wsMineOut_(c) {
   if (!M || c.view) return [];
   const sup = isSuper_(c);
   const today = kyivDay(new Date()), soon = addDaysKey_(today, 2);
-  return M.all.filter((w) => sup || (M.open[w.id] && M.member.some((m) => m.ws === w.id))).map((w) => {
+  return M.all.filter((w) => (wsPersonal_(w.id) ? false : sup || (M.open[w.id] && M.member.some((m) => m.ws === w.id)))).map((w) => {
     const mine = M.cards.filter((x) => x.ws === w.id && String(x.done_by || '').indexOf(',' + c.id + ',') < 0);
     const next = mine.filter((x) => x.due).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0)).slice(0, 3).map((x) => ({ id: x.id, title: x.title || '', due: x.due }));
     return { id: w.id, name: w.name || '', open: mine.length, soon: mine.filter((x) => x.due && x.due <= soon).length, late: mine.filter((x) => x.due && x.due < today).length, next: next };
@@ -5051,6 +5065,13 @@ function wsMineOut_(c) {
 function wsAcc_(c, admin) {
   const W = S.ws;
   if (!W || !W.row) bad_('Робочий простір не знайдено.');
+  // особисті задачі бачить і змінює лише їхній власник — навіть «переглянути як» не відкриває їх іншим
+  if (wsPersonal_(W.id)) {
+    if (W.id !== 'p:' + c.id || (c.actor && String(c.actor.id || c.actor) !== String(c.id))) deny_('Особисті задачі бачить лише їхній власник.');
+    let m = W.members.filter((x) => x.tgId === c.id)[0];
+    if (!m) { m = { tgId: c.id, role: 'admin', pkey: '', area: '', added: nowIso() }; W.members.push(m); }
+    return { m: m, admin: true };
+  }
   let m = W.members.filter((x) => x.tgId === c.id)[0];
   const sup = isSuper_(c);
   if (!m && !sup) deny_('Цей робочий простір — лише для його команди.');
@@ -5189,7 +5210,7 @@ API.ws = function (c) {
   const A = wsAcc_(c);
   const W = S.ws;
   return {
-    id: W.id, name: W.row.name || '', me: { id: c.id, admin: A.admin, pkey: A.m.pkey, area: A.m.area },
+    id: W.id, name: W.row.name || '', personal: wsPersonal_(W.id), me: { id: c.id, admin: A.admin, pkey: A.m.pkey, area: A.m.area },
     members: W.members.map(wsMemberOut_).sort((a, b) => a.name.localeCompare(b.name, 'uk')),
     boards: W.boards.map((b) => ({ id: b.id, title: b.title, cols: W.cols.filter((x) => x.board === b.id).sort((a, b2) => a.pos - b2.pos).map((x) => ({ id: x.id, title: x.title, kind: x.kind })) })),
     cards: W.cards.map(wsCardOut_),
@@ -5533,6 +5554,7 @@ API.wsPeopleFind = function (c, d) {
 };
 API.wsMemberSave = function (c, d) {
   wsAcc_(c, true);
+  if (wsPersonal_(S.ws.id)) deny_('В особисті задачі нікого не можна додати.');
   const W = S.ws, id = str_(d.id);
   if (!isReal_(id) || !getPerson_(id)) bad_('Цієї людини ще немає в MyYL.');
   let m = W.members.filter((x) => x.tgId === id)[0];
@@ -5563,6 +5585,7 @@ API.wsOpen = function (c, d) {
 };
 API.wsMemberRemove = function (c, d) {
   wsAcc_(c, true);
+  if (wsPersonal_(S.ws.id)) deny_('В особистих задачах лише ти.');
   const W = S.ws, m = W.members.filter((x) => x.tgId === str_(d.id))[0];
   if (!m) bad_('Цієї людини немає в просторі.');
   if (m.tgId === c.id) bad_('Себе прибрати не можна.');
@@ -5679,8 +5702,8 @@ function wsReminder_() {
     if (x.reminded === today) return;
     const d = x.due === today ? 0 : x.due < today ? -1 : 1;
     const head = d === 1 ? '⏰ <b>Завтра дедлайн</b>' : d === 0 ? '🔥 <b>Сьогодні дедлайн</b>' : '⚠️ <b>Дедлайн минув учора</b>';
-    const to = (x.who.length ? x.who.filter((id) => x.doneBy.indexOf(id) < 0) : [x.authorId]).filter((id) => isReal_(id) && wants_(id, 'tasks') && (S.wsOpen[x.ws] || isSuperId_(id)));
-    to.forEach((id) => sendApp_(id, head + ' · ' + esc_(S.wsNames[x.ws] || 'робочий простір') + '\n\n<b>' + esc_(x.title) + '</b>' + (x.check.length ? '\n☑️ ' + x.check.filter((k) => k.d).length + ' з ' + x.check.length : ''), 'Відкрити задачу', wsCardLink_(x.id)));
+    const to = (x.who.length ? x.who.filter((id) => x.doneBy.indexOf(id) < 0) : [x.authorId]).filter((id) => isReal_(id) && wants_(id, 'tasks') && (wsPersonal_(x.ws) ? x.ws === 'p:' + id : (S.wsOpen[x.ws] || isSuperId_(id))));
+    to.forEach((id) => sendApp_(id, head + ' · ' + esc_(wsPersonal_(x.ws) ? 'особисті задачі' : S.wsNames[x.ws] || 'робочий простір') + '\n\n<b>' + esc_(x.title) + '</b>' + (x.check.length ? '\n☑️ ' + x.check.filter((k) => k.d).length + ' з ' + x.check.length : ''), 'Відкрити задачу', wsCardLink_(x.id)));
     S.run('UPDATE ws_cards SET reminded = ? WHERE id = ?', [today, x.id]);
   });
 }
