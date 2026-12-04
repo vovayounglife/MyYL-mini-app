@@ -333,7 +333,7 @@
     if (screen === 'club') { S.club.pick = null; if (!S.club.dirty || !S.club.data) loadClub(); }
     if (screen === 'bank') { S.bank.pick = null; loadBank(); }
     if (screen === 'dupes') loadDupes();
-    if (screen === 'bug') S.bug = { text: '', from: S.stack[S.stack.length - 2] || '' };
+    if (screen === 'bug') S.bug = { text: '', kind: 'bug', from: S.stack[S.stack.length - 2] || '' };
     if (screen === 'res') { S.res.form = null; loadRes(); }
     if (screen === 'dirs') { ensurePick('dirs'); loadDirs(); }
     if (screen === 'tasks') { S.tasks.open = o.id || null; S.tasks.form = null; loadTasks(); }
@@ -1829,12 +1829,17 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     return h;
   };
   // ── повідомити про помилку / повідомлення про помилки ──
+  const BUGK = { bug: ['🐞', 'Помилка', 'Що сталося?', 'Що ти робив(ла), що мало статися і що сталося натомість. Наприклад: «Натиснув Зберегти у звіті за клуб — нічого не сталося».'],
+    comment: ['💬', 'Коментар', 'Твій коментар', 'Що незручно, незрозуміло чи варто змінити.'],
+    idea: ['💡', 'Ідея', 'Яка ідея?', 'Що додати чи покращити в MyYL і кому це допоможе.'] };
   VIEWS.bug = function () {
-    const B = S.bug || { text: '' };
-    if (B.sent) return header('Дякуємо!') + '<div class="card col" style="text-align:center;gap:8px"><div style="font-size:42px">🙏</div><div class="b">Повідомлення надіслано</div><div class="small muted">Ми подивимось і виправимо. Якщо треба — напишемо тобі в Telegram.</div><button type="button" class="btn ghost" data-a="tabGo" data-s="home">На головну</button></div>';
-    return header('Повідомити про помилку', 'побачить розробник застосунку') + `<div class="card col">
-      <label class="f"><span>Що сталося?</span><textarea class="in" rows="6" maxlength="3000" data-bind="bug.text" placeholder="Що ти робив(ла), що мало статися і що сталося натомість. Наприклад: «Натискаю Зберегти на малій групі — пише Немає звʼязку».">${esc(B.text)}</textarea></label>
-      <div class="xs muted">Разом із текстом надішлемо твоє імʼя, версію застосунку і тип телефону — це допомагає швидше знайти причину.</div>
+    const B = S.bug || (S.bug = { text: '', kind: 'bug' });
+    const K = BUGK[B.kind] || BUGK.bug;
+    if (B.sent) return header('Дякуємо!') + `<div class="card col" style="text-align:center;gap:8px"><div style="font-size:42px">🙏</div><div class="b">Повідомлення надіслано</div><div class="small muted">${B.kind && B.kind !== 'bug' ? 'Дякуємо, що ділишся! Ми все прочитаємо.' : 'Ми подивимось і виправимо.'} Якщо треба — напишемо тобі в Telegram.</div><button type="button" class="btn ghost" data-a="tabGo" data-s="home">На головну</button></div>`;
+    return header('Помилка чи ідея', 'побачить розробник застосунку') + `<div class="card col">
+      <div class="f"><span class="small muted">Що ти хочеш надіслати?</span><div class="seg">${Object.keys(BUGK).map((k) => `<button type="button" class="${(B.kind || 'bug') === k ? 'on' : ''}" data-a="bugKind" data-v="${k}" style="white-space:nowrap;font-size:14px;padding:0 6px">${BUGK[k][0]} ${BUGK[k][1]}</button>`).join('')}</div></div>
+      <label class="f"><span>${K[2]}</span><textarea class="in" rows="6" maxlength="3000" data-bind="bug.text" placeholder="${esc(K[3])}">${esc(B.text || '')}</textarea></label>
+      <div class="xs muted">Разом із текстом надішлемо твоє імʼя, версію застосунку і тип телефону — це допомагає швидше розібратися.</div>
       <button type="button" class="btn" data-a="bugSend"${B.busy ? ' disabled' : ''}>${icon('send', 18)} Надіслати</button></div>`;
   };
   async function loadBugs() { try { S.bugsD = await api('bugs'); } catch (e) { toast(e.message, 'error'); } if (S.screen === 'bugs') render(); }
@@ -1927,7 +1932,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     return h;
   };
   VIEWS.bugs = function () {
-    let h = header('Повідомлення про помилки');
+    let h = header('Помилки, коментарі, ідеї');
     const d = S.bugsD;
     if (!d) return h + loading();
     const open = d.list.filter((b) => !b.done), done = d.list.filter((b) => b.done);
@@ -1935,10 +1940,10 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     h += `<div class="seg"><button type="button" class="${T === 'open' ? 'on' : ''}" data-a="bugsTab" data-v="open">Нові · ${open.length}</button><button type="button" class="${T === 'done' ? 'on' : ''}" data-a="bugsTab" data-v="done">Виправлені · ${done.length}</button></div>`;
     const list = T === 'open' ? open : done;
     if (!list.length) return h + `<div class="empty">${T === 'open' ? 'Нових повідомлень немає 🎉' : 'Тут будуть виправлені'}</div>`;
-    return h + list.map((b) => `<div class="card col" style="gap:6px"><div class="row between"><span class="b">${esc(b.name)}</span><span class="xs muted">${esc(fmtDay(String(b.created).slice(0, 10)))} ${esc(String(b.created).slice(11, 16))}</span></div>
+    return h + list.map((b) => `<div class="card col" style="gap:6px"><div class="row between"><span class="b">${(BUGK[b.kind] || BUGK.bug)[0]} ${esc(b.name)} <span class="tag" style="font-size:11px">${(BUGK[b.kind] || BUGK.bug)[1]}</span></span><span class="xs muted">${esc(fmtDay(String(b.created).slice(0, 10)))} ${esc(String(b.created).slice(11, 16))}</span></div>
       <div style="white-space:pre-line">${esc(b.text)}</div>
       <div class="xs muted">${b.screen ? 'екран: ' + esc(b.screen) + ' · ' : ''}${esc(b.info || '')}</div>
-      <button type="button" class="btn ${b.done ? 'ghost' : 'sec2'} sm" data-a="bugDone" data-id="${esc(b.id)}" data-v="${b.done ? '1' : ''}">${b.done ? 'Повернути в нові' : '✓ Виправлено'}</button></div>`).join('');
+      <button type="button" class="btn ${b.done ? 'ghost' : 'sec2'} sm" data-a="bugDone" data-id="${esc(b.id)}" data-v="${b.done ? '1' : ''}">${b.done ? 'Повернути в нові' : (b.kind || 'bug') === 'bug' ? '✓ Виправлено' : '✓ Опрацьовано'}</button></div>`).join('');
   };
   const confirmAsk = (msg) => new Promise((res) => { if (tg && tg.showConfirm) tg.showConfirm(msg, (ok) => res(!!ok)); else res(window.confirm(msg)); });
   // ── можливі дублікати (власник) ──
@@ -2363,13 +2368,13 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     manage.push({ k: 'notif', label: 'Сповіщення', sub: 'що бот надсилає тобі', icon: 'bell', ic: 'ic-yellow' });
     // 5. застосунок
     const app = [{ k: 'install', label: IS_INSTALLED ? 'Застосунок MyYL' : 'Додати на головний екран', sub: IS_INSTALLED ? 'встановлено ✓' : (S.homeSt === 'added' ? 'іконку додано ✓' : 'іконка YL на телефоні — як це зробити'), icon: 'phoneApp', ic: 'ic-teal' }];
-    app.push({ k: 'bug', label: 'Повідомити про помилку', sub: 'щось не працює чи незручно — напиши', icon: 'send', ic: 'ic-coral' });
+    app.push({ k: 'bug', label: 'Повідомити про помилку чи запропонувати ідею', sub: 'помилка, коментар чи ідея — напиши', icon: 'send', ic: 'ic-coral' });
     // 6. адмінка — усе, що відкрите лише власнику застосунку
     const adm = !c.isSuper || VIEW_AS ? [] : [
       { k: 'usage', label: 'Ліміти Cloudflare', sub: 'скільки використано з безкоштовного: запити, база, швидкість', icon: 'stats', ic: 'ic-teal' },
       { k: 'bcAll', label: 'Усі розсилки', sub: 'хто, коли, кому й що — від людей і від імені бота', icon: 'send', ic: 'ic-coral' },
       { k: 'trash', label: 'Архів видалень', sub: 'усе, що прибрали в застосунку — за розділами', icon: 'doc', ic: 'ic-coral' },
-      { k: 'bugs', label: 'Повідомлення про помилки', sub: 'що пишуть користувачі', icon: 'bell', ic: 'ic-purple', badge: me().bugsOpen },
+      { k: 'bugs', label: 'Помилки, коментарі, ідеї', sub: 'що пишуть користувачі', icon: 'bell', ic: 'ic-purple', badge: me().bugsOpen },
       { k: 'dupes', label: 'Можливі дублікати', sub: 'схожі імена, латиниця й кирилиця — обʼєднати чи залишити', icon: 'club', ic: 'ic-yellow' }];
     return [['Особисте', mine], ['Команда', team], ['Звіти', reps.filter(has)], ['Керування', manage.filter(has)], ['Застосунок', app], ['🛠 Адмінка', adm]];
   }
@@ -2785,6 +2790,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.back = back;
   A.tab = (d) => go(d.s);
   A.tabGo = (d) => go(d.s);
+  A.bugKind = (d) => { S.bug = S.bug || { text: '' }; S.bug.kind = d.v; render(); };
   A.structCard = (d) => { S.tcEdit = null; S.structCard = S.structCard === d.id ? null : d.id; render(); if (S.structCard) setTimeout(() => { const el = document.getElementById('structCardBox'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 60); };
   A.tcEdit = (d) => { const C = (S.tcard || {})[d.id]; if (!C || !C.d) return; S.tcEdit = { id: d.id, phase: C.d.phase, founded: C.d.founded, info: Object.assign({}, C.d.info) }; render(); };
   A.tcPhase = (d) => { S.tcEdit.phase = d.v; render(); };
@@ -2928,11 +2934,11 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     document.addEventListener('pointercancel', end);
   })();
   A.bugSend = async () => {
-    const B = S.bug; if (String(B.text).trim().length < 3) return toast('Опиши, що сталося');
+    const B = S.bug; if (String(B.text).trim().length < 3) return toast(B.kind && B.kind !== 'bug' ? 'Напиши кілька слів' : 'Опиши, що сталося');
     B.busy = true; render();
     const v = ((document.querySelector('script[src*="app.js"]') || {}).src || '').split('v=')[1] || '';
     const info = 'v' + v + ' · ' + (IN_TG ? 'Telegram ' + (tg.platform || '') + ' ' + (tg.version || '') : 'окремий застосунок') + ' · ' + navigator.userAgent.slice(0, 200);
-    const ok = await run(() => api('bugSend', { text: B.text, screen: B.from, info: info }));
+    const ok = await run(() => api('bugSend', { kind: B.kind || 'bug', text: B.text, screen: B.from, info: info }));
     B.busy = false; if (ok) B.sent = true; render();
   };
   A.bugsTab = (d) => { S.bugsTab = d.v; render(); };
@@ -3786,6 +3792,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     try {
       const d = await api('ws', { ws: S.ws.id || '' });
       S.ws.data = d; S.ws.id = d.id;
+      if (!d.personal && d.me) S.ws.myId = d.me.id;
       if (S.ws.board !== '_rep' && !d.boards.some((b) => b.id === S.ws.board)) S.ws.board = (d.boards[0] || {}).id || '';
       // фото учасників для аватарок — тихо, після першого показу
       if (!S.ws.prof && d.has && d.has.profiles) setTimeout(wsLoadProf, S.ws.tab === 'team' ? 0 : 600);
@@ -3832,6 +3839,9 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     ['open', 'nf', 'cf', 'pe', 'itf', 'sf', 'colEdit', 'boardEdit', 'person', 'theme', 'area', 'team', 'otoP', 'circle', 'item'].forEach((k) => { W[k] = null; });
     W.members = false; W.matrix = false; W.page = null; W.pd = null;
     if (o.card) { W.tab = 'board'; W.open = o.card; W.cc = null; }
+    // особисті задачі відкриваються лише вкладкою «Особисті»; інакше — командний простір
+    if (W.tab !== 'my' && wsIsMy()) { const T = W.teamSave || {}; W.id = T.id || ''; W.data = T.data || null; W.board = T.board || ''; W.teamSave = null; }
+    if (W.tab === 'my' && !wsIsMy()) W.tab = 'board';
     if (o.page) { W.tab = 'pages'; W.page = o.page; }
     wsLoad(!!W.data).then(() => { if (o.card && WD_() && !WD_().error) wsLoadCard(o.card); if (o.page && WD_() && !WD_().error) wsLoadPage(o.page); });
   }
@@ -3868,10 +3878,13 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (W.team) return wsTeamView();
     if (W.otoP) return wsOtoPersonView();
     if (W.area) return wsAreaView();
-    let h = header('Робочий простір', d.name + (d.open === false ? ' · 🔒 бачиш лише ти' : ''), d.me.admin ? `<button type="button" class="icon-btn" data-a="wsMembers" aria-label="Команда простору й дані">${icon('profile', 20)}</button>` : '');
-    const tabs = [['board', 'Задачі'], ['projects', 'Проекти'], ['strategy', 'Стратегія'], ['team', 'Команда'], ['pages', 'Сторінки']];
-    h += `<div class="seg wtabs" role="tablist">${tabs.map((t) => `<button type="button" role="tab" class="${W.tab === t[0] ? 'on' : ''}" data-a="wsTab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>`;
-    if (W.tab === 'board') h += wsBoardTab();
+    let h = header('Робочий простір', d.name + (d.open === false ? ' · 🔒 бачиш лише ти' : ''), d.me.admin && !d.personal ? `<button type="button" class="icon-btn" data-a="wsMembers" aria-label="Команда простору й дані">${icon('profile', 20)}</button>` : '');
+    const tabB = (t) => `<button type="button" role="tab" class="${W.tab === t[0] ? 'on' : ''}" data-a="wsTab" data-v="${t[0]}">${t[1]}</button>`;
+    // задачі: командні (бачить уся команда простору) і особисті (бачиш лише ти)
+    h += `<div class="seg wtabs wtabs-top" role="tablist">${[['board', '👥 Командні задачі'], ['my', '🙋 Особисті задачі']].map(tabB).join('')}</div>`;
+    const tabs = [['projects', 'Проекти'], ['strategy', 'Стратегія'], ['team', 'Команда'], ['pages', 'Сторінки']];
+    h += `<div class="seg wtabs" role="tablist">${tabs.map(tabB).join('')}</div>`;
+    if (W.tab === 'board' || W.tab === 'my') h += (d.personal ? '<div class="xs muted" style="margin:-2px 4px 0">🔒 Ці задачі бачиш лише ти</div>' : '') + wsBoardTab();
     if (W.tab === 'pages') h += wsPagesTab();
     if (W.tab === 'strategy') h += wsStratTab();
     if (W.tab === 'team') h += wsTeamTab();
@@ -3916,7 +3929,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     h += '<button type="button" class="btn sm" data-a="wsNew">+ Нова задача</button>';
     h += `<div class="pills" data-noptr>${d.boards.map((b) => `<button type="button" class="pill${board && b.id === board.id ? ' on' : ''}" data-a="wsBoard" data-id="${esc(b.id)}">${esc(b.title)}</button>`).join('')}<button type="button" class="pill${isRep ? ' on' : ''}" data-a="wsBoard" data-id="_rep">🔁 Повторювальні${repN ? ' · ' + repN : ''}</button><button type="button" class="pill multi" data-a="wsBoardNew">+ Дошка</button></div>`;
     h += `<div class="pills" data-noptr>${[['all', 'Усі'], ['mine', 'Мої' + (mineN ? ' · ' + mineN : '')], ['late', 'Прострочені' + (lateN ? ' · ' + lateN : '')], ['high', '🔴 Високий'], ['none', 'Без виконавця']].map((x) => `<button type="button" class="pill sm${W.filter === x[0] ? ' on' : ''}" data-a="wsFilter" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>`;
-    h += `<div class="row" style="gap:8px"><select class="in grow" style="min-height:40px" data-ch="wsFCircle" aria-label="Напрямок"><option value="">Усі напрямки</option>${d.strategy.circles.map((c, i) => `<option value="${esc(c.id)}"${W.fcircle === c.id ? ' selected' : ''}>${i + 1}. ${esc(c.title)}</option>`).join('')}</select>
+    h += `<div class="row" style="gap:8px">${d.strategy.circles.length ? `<select class="in grow" style="min-height:40px" data-ch="wsFCircle" aria-label="Напрямок"><option value="">Усі напрямки</option>${d.strategy.circles.map((c, i) => `<option value="${esc(c.id)}"${W.fcircle === c.id ? ' selected' : ''}>${i + 1}. ${esc(c.title)}</option>`).join('')}</select>` : '<span class="grow"></span>'}
       <div class="seg" style="flex:0 0 auto"><button type="button" class="${W.view === 'cols' ? 'on' : ''}" data-a="wsView" data-v="cols" aria-label="Колонки">▥</button><button type="button" class="${W.view === 'list' ? 'on' : ''}" data-a="wsView" data-v="list" aria-label="За дедлайнами">☰</button></div></div>`;
     const list = wsFiltered();
     if (isRep && W.view !== 'list') {
@@ -4022,7 +4035,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const board = d.boards.filter((b) => b.id === f.board)[0] || d.boards[0];
     let h = header('Нова задача', f.who.length === 1 && f.who[0] === d.me.id ? 'собі' : '');
     h += `<div class="card col"><label class="f"><span>Що треба зробити</span><input class="in" type="text" maxlength="300" data-bind="ws.nf.title" value="${esc(f.title)}" placeholder="Наприклад: зустрітися з капітанами Тернополя"></label>
-      <div class="f"><span>Напрямок стратегії</span><div class="wcpick">${d.strategy.circles.map((c, i) => `<button type="button" class="${f.circle === c.id ? 'on' : ''}" style="--cc:${WS_CC[i % WS_CC.length]}" data-a="wsNfCircle" data-id="${esc(c.id)}"><span class="wc-n">${i + 1}</span><span class="grow">${esc(c.title)}</span></button>`).join('')}</div></div>
+      ${d.strategy.circles.length ? `<div class="f"><span>Напрямок стратегії</span><div class="wcpick">${d.strategy.circles.map((c, i) => `<button type="button" class="${f.circle === c.id ? 'on' : ''}" style="--cc:${WS_CC[i % WS_CC.length]}" data-a="wsNfCircle" data-id="${esc(c.id)}"><span class="wc-n">${i + 1}</span><span class="grow">${esc(c.title)}</span></button>`).join('')}</div></div>` : ''}
       ${d.items.filter((it) => !f.circle || it.circle === f.circle).length ? `<label class="f"><span>Ціль чи проект</span><select class="in" data-bind="ws.nf.item"><option value="">—</option>${d.items.filter((it) => !f.circle || it.circle === f.circle).map((it) => `<option value="${esc(it.id)}"${it.id === f.item ? ' selected' : ''}>${it.kind === 'goal' ? '🎯' : '📁'} ${esc(it.title)}</option>`).join('')}</select></label>` : ''}
       <div class="f"><span>Хто виконує</span><div class="chips">${d.members.map((m) => `<button type="button" class="chip wwho${f.who.indexOf(m.id) >= 0 ? ' on' : ''}" data-a="wsNfWho" data-id="${esc(m.id)}">${wsAva(m.id, 'xs')}${m.id === d.me.id ? 'Я' : esc(String(m.name).split(/\s+/)[0] || '—')}</button>`).join('')}</div></div>
       <div class="grid2"><label class="f"><span>Дедлайн</span><input class="in" type="date" data-bind="ws.nf.due" value="${esc(f.due)}"></label>
@@ -4533,7 +4546,26 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (r) { S.me.photos = S.me.photos || {}; if (r.key) S.me.photos[String(S.me.user.id)] = r.key; else delete S.me.photos[String(S.me.user.id)]; S.me.user.photo = Object.assign({}, S.me.user.photo || {}, { own: false, useTg: true }); LS.set('me', S.me); }
     render();
   };
-  A.wsTab = (d) => { S.ws.tab = d.v; if (d.v === 'team' && !S.ws.prof) wsLoadProf(); render(); };
+  // «Особисті задачі» — окремий простір 'p:<мій id>'; решта вкладок — командний простір
+  A.wsTab = (d) => {
+    const W = S.ws, toMy = d.v === 'my', isMy = wsIsMy();
+    W.tab = d.v;
+    if (toMy && !isMy) {
+      W.team = null; W.teamSave = { id: W.id, data: W.data, board: W.board };
+      W.myId = W.myId || (W.data && W.data.me && W.data.me.id) || '';
+      W.id = 'p:' + W.myId; W.data = null; W.board = W.myBoard || '';
+      render(); wsLoad(); return;
+    }
+    if (!toMy && isMy) {
+      W.myBoard = W.board;
+      const T = W.teamSave || {};
+      W.id = T.id || ''; W.data = T.data || null; W.board = T.board || ''; W.teamSave = null;
+      render(); wsLoad(true);
+    }
+    if (d.v === 'team' && !W.prof) wsLoadProf();
+    render();
+  };
+  const wsIsMy = () => String(S.ws.id || '').indexOf('p:') === 0;
   A.wsBack = () => { wsBack(); };
   A.wsOpen = (d, el, e) => { if (e) e.preventDefault(); if (d.u) tg.openLink(d.u); };
   A.wsBoard = (d) => { S.ws.board = d.id; render(); };
@@ -4593,7 +4625,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     // назад у задачі: без форм і вкладених екранів, на дошці з новою задачею
     const W = S.ws;
     ['nf', 'open', 'cf', 'circle', 'item', 'itf', 'sf', 'person', 'theme', 'area', 'team', 'otoP', 'page', 'pd', 'pe', 'colEdit', 'boardEdit'].forEach((k) => { W[k] = null; });
-    W.matrix = false; W.members = false; W.tab = 'board'; W.board = r.rep ? '_rep' : (r.board || W.board); W.arch = false;
+    W.matrix = false; W.members = false; W.tab = wsIsMy() ? 'my' : 'board'; W.board = r.rep ? '_rep' : (r.board || W.board); W.arch = false;
     if (W.filter === 'mine' && r.who.indexOf(WD_().me.id) < 0) W.filter = 'all';
     if (W.fcircle && W.fcircle !== r.circle) W.fcircle = '';
     render(); window.scrollTo(0, 0);

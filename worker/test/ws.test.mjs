@@ -210,6 +210,25 @@ ok(!r.ok && r.error === 'forbidden', 'чужу сторінку видаляє �
 r = await api(SONIA, 'wsPageDelete', { id: pg.id });
 ok(r.ok && r.data.removed === 2, 'видалено разом з підсторінками');
 
+// ── особисті задачі ──
+{
+  let P = await api(SONIA, 'ws', { ws: 'p:8' });
+  ok(P.ok && P.data.personal && P.data.boards.length === 1 && P.data.members.length === 1, 'особисті задачі створюються самі з дошкою');
+  let r = await api(SONIA, 'wsCardSave', { ws: 'p:8', title: 'Купити подарунок', who: ['8', '7'] });
+  ok(r.ok, 'задача в особистих');
+  P = await api(SONIA, 'ws', { ws: 'p:8' });
+  const pc = P.data.cards.find((x) => x.title === 'Купити подарунок');
+  ok(pc && pc.who.join() === '8', 'в особистих виконавець — лише власник');
+  r = await api(VOVA, 'ws', { ws: 'p:8' });
+  ok(!r.ok, 'чужі особисті задачі не бачить навіть власник MyYL');
+  r = await api(NASTIA, 'wsCardSave', { ws: 'p:8', title: 'x' });
+  ok(!r.ok, 'інший не додає задачі в чужі особисті');
+  r = await api(SONIA, 'wsMemberSave', { ws: 'p:8', id: '7' });
+  ok(!r.ok, 'в особисті нікого не додати');
+  const T = await api(SONIA, 'ws', {});
+  ok(T.ok && !T.data.personal && !T.data.cards.some((x) => x.title === 'Купити подарунок'), 'командний простір не бачить особистих задач');
+}
+
 // ── дошка проекту ──
 r = await api(SONIA, 'wsBoardSave', { title: 'Табір' });
 {

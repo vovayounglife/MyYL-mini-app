@@ -757,3 +757,5 @@ html.dark .wth { background: color-mix(in srgb, var(--dc) 30%, transparent); col
 .duty-i { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); color: inherit; padding: 8px 0 2px; width: 100%; }
 .duty-i:first-of-type { border-top: 0; padding-top: 2px; }
 .duty-r { font-size: 16px; }
+.wtabs-top button { font-size: 14px; font-weight: 700; min-height: 44px; }
+.wtabs-top + .wtabs { margin-top: -4px; }

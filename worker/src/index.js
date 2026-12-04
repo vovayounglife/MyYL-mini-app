@@ -4363,18 +4363,20 @@ API.actAsFind = function (c, d) {
   return { list: list };
 };
 // ── «Повідомити про помилку»: пише кожен, читає власник ──
+const BUG_KIND = { bug: ['🐞', 'Помилка'], comment: ['💬', 'Коментар'], idea: ['💡', 'Ідея'] };
 API.bugSend = function (c, d) {
+  const kind = BUG_KIND[d.kind] ? d.kind : 'bug';
   const text = clip_(d.text).slice(0, 3000);
-  if (text.length < 3) bad_('Опиши, що сталося.');
+  if (text.length < 3) bad_(kind === 'bug' ? 'Опиши, що сталося.' : 'Напиши кілька слів.');
   const b = { id: uid_(), tg_id: c.id, name: c.name, text: text, screen: clip_(d.screen).slice(0, 40), info: clip_(d.info).slice(0, 400), created: nowIso() };
-  S.run('INSERT INTO bugs (id, tg_id, name, text, screen, info, created, done) VALUES (?,?,?,?,?,?,?,?)', [b.id, b.tg_id, b.name, b.text, b.screen, b.info, b.created, '']);
+  S.run('INSERT INTO bugs (id, tg_id, name, text, screen, info, created, done, kind) VALUES (?,?,?,?,?,?,?,?,?)', [b.id, b.tg_id, b.name, b.text, b.screen, b.info, b.created, '', kind]);
   const supers = uniq_(loadRoles_().filter((r) => r.key === 'SUPER' && r.status === ST.ACTIVE).map((r) => r.tgId));
-  supers.forEach((id) => sendApp_(id, '🐞 <b>Помилка в MyYL</b> від ' + esc_(c.name) + (b.screen ? ' · екран «' + esc_(b.screen) + '»' : '') + '\n\n' + esc_(text), 'Відкрити повідомлення', 'bugs'));
+  supers.forEach((id) => sendApp_(id, BUG_KIND[kind][0] + ' <b>' + BUG_KIND[kind][1] + ' в MyYL</b> від ' + esc_(c.name) + (b.screen ? ' · екран «' + esc_(b.screen) + '»' : '') + '\n\n' + esc_(text), 'Відкрити повідомлення', 'bugs'));
   return { ok: true };
 };
 API.bugs = function (c) {
   if (!isSuper_(c)) deny_();
-  return { list: (S.bugs || []).map((b) => ({ id: b.id, name: b.name, text: b.text, screen: b.screen, info: b.info, created: b.created, done: !!b.done })) };
+  return { list: (S.bugs || []).map((b) => ({ id: b.id, kind: BUG_KIND[b.kind] ? b.kind : 'bug', name: b.name, text: b.text, screen: b.screen, info: b.info, created: b.created, done: !!b.done })) };
 };
 API.bugDone = function (c, d) {
   if (!isSuper_(c)) deny_();
@@ -5116,6 +5118,7 @@ function wsLive_() {
 function wsStrategy_() {
   const s = Object.assign({}, WS_STRATEGY, S.ws.kv.strategy || {});
   s.circles = (S.ws.kv.circles && S.ws.kv.circles.length ? S.ws.kv.circles : WS_CIRCLES).map((x) => ({ id: x.id, title: x.title }));
+  if (wsPersonal_(S.ws.id)) s.circles = []; // в особистих задачах напрямків стратегії немає
   return s;
 }
 function wsWriteCard_(x) {
