@@ -4615,6 +4615,15 @@ async function handleAdmin(req, env, ctx, url) {
     const byAuthor = all.filter((r) => r.team_id === T || (!r.team_id && r.prev_team === T) || (body.withPrev && r.prev_team === T));
     const byLeader = rows.filter((r) => { const w = norm(r.leader).split(' ').filter(Boolean); return w.length && own.some((x) => w.indexOf(x) >= 0) && w.every((x) => fw.indexOf(x) >= 0); });
     out.active = rows.length; out.byAuthor = byAuthor.length; out.byLeader = byLeader.length;
+    // діагностика без імен: скільки рядків «веде» схожі на прізвище (перші 3 літери) чи містять лише спільне імʼя
+    const pre = own.map((w) => w.slice(0, 3)).filter((x) => x.length === 3);
+    const lw = rows.map((r) => norm(r.leader).split(' ').filter(Boolean));
+    out.leaderEmpty = lw.filter((w) => !w.length).length;
+    out.leaderLikeSurname = lw.filter((w) => w.some((x) => pre.some((p) => x.indexOf(p) === 0))).length;
+    out.leaderSharedOnly = lw.filter((w) => w.length && w.every((x) => uw.indexOf(x) >= 0 && fw.indexOf(x) >= 0)).length;
+    out.leaderTo = lw.filter((w) => w.length && w.some((x) => uw.indexOf(x) >= 0 && fw.indexOf(x) < 0)).length;
+    out.leaderOther = rows.length - out.leaderEmpty - out.leaderLikeSurname - out.leaderSharedOnly - out.leaderTo;
+    if (body.likeSurname) { byLeader.length = 0; rows.forEach((r, i) => { if (lw[i].some((x) => pre.some((p) => x.indexOf(p) === 0))) byLeader.push(r); }); out.byLeader = byLeader.length; }
     out.toInTeam = !!(await db.prepare("SELECT 1 FROM roles WHERE tg_id = ? AND level = 'team' AND unit_id = ? AND status = ?").bind(U.tg_id, T, ST.ACTIVE).first());
     if (!body.apply) return json({ ok: true, dry: true, out: out });
     const now = nowIso(), q = [];
