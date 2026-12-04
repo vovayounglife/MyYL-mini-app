@@ -2518,25 +2518,29 @@ function reportHtml_(r) {
 // ── розсилка від власника ──
 const canBroadcast_ = (c) => c.roles.some((r) => r.rank <= RANK.APPROVE || r.key === 'TEAM_ADMIN');
 // хто потрапляє у вибір «де + які ролі» (без автора)
-function audience_(c, d, perm) {
+function audience_(c, d, perm, onlyBelow) {
   const p = pickScope_(c, Array.isArray(d.units) && d.units.length ? d.units : [allowedScopes_(c)[0] && allowedScopes_(c)[0].key]);
   if (!p.scope) deny_();
   const units = p.scope.level === 'multi' ? p.scope.members : [p.scope];
   const roles = uniq_((d.roles || []).map(String).filter((k) => roleDef_(k)));
   const act = loadRoles_().filter((r) => r.status === ST.ACTIVE && (!roles.length || roles.indexOf(r.key) >= 0) && units.some((u) => within_(u, r)) && (!perm || okR_(r, perm)));
+  // писати можна лише ролям нижче своєї і в межах своєї відповідальності (власник — усім)
+  const below = (r) => isSuper_(c) || c.roles.some((m) => m.key !== 'SUPER' && m.rank < r.rank && covers_(m, r.level, r.unitId));
+  const actOk = onlyBelow ? act.filter(below) : act;
   const LV = { nat: '', region: 'Регіон ', area: 'Ерія ', team: '' };
   const where = units.map((u) => LV[u.level] + (u.level === 'nat' ? 'Україна' : u.name)).join(', ');
   const who = roles.length ? roles.map((k) => roleDef_(k).label).join(', ') : 'усі';
-  return { ids: uniq_(act.map((r) => r.tgId)).filter((id) => id !== c.id && isReal_(id)), units: units.map((u) => u.key || unitKey_(u.level, u.unitId)), roles: roles, label: where + ' · ' + who };
+  return { ids: uniq_(actOk.map((r) => r.tgId)).filter((id) => id !== c.id && isReal_(id)), units: units.map((u) => u.key || unitKey_(u.level, u.unitId)), roles: roles, label: where + ' · ' + who,
+    canRoles: isSuper_(c) || !onlyBelow ? null : ROLES.filter((x) => !x.hidden && c.roles.some((m) => m.key !== 'SUPER' && m.rank < x.rank)).map((x) => x.key) };
 }
 function bcRecipients_(c, d) {
-  const a = audience_(c, d);
+  const a = audience_(c, d, '', true);
   const units = a.units.map(keyUnit_);
   const roles = a.roles;
   let ids = a.ids.filter((id) => wants_(id, 'bc'));
   // власник, уся Україна, усім — також тим, хто ще чекає підтвердження
   if (isSuper_(c) && d.pending && !roles.length && units.some((u) => u.level === 'nat')) ids = uniq_(ids.concat(Object.keys(S.b.people).filter((id) => id !== c.id && wants_(id, 'bc'))));
-  return { ids: ids, label: a.label, units: units };
+  return { ids: ids, label: a.label, units: units, canRoles: a.canRoles };
 }
 
 // журнал усіх масових повідомлень бота: хто, коли, кому, текст
@@ -2550,7 +2554,7 @@ API.broadcastInfo = function (c, d) {
   if (!canBroadcast_(c)) deny_();
   const r = bcRecipients_(c, d || {});
   return {
-    count: r.ids.length, label: r.label, isSuper: isSuper_(c),
+    count: r.ids.length, label: r.label, isSuper: isSuper_(c), canRoles: r.canRoles,
     history: (S.broadcasts || []).filter((b) => (!b.kind || b.kind === 'bc' || b.kind === 'bot') && (isSuper_(c) || b.author_id === c.id)).slice(0, 5).map((b) => ({ text: b.text, audience: b.audience, count: b.count, created: b.created, author: b.author })),
     queued: S.queued || 0,
   };
