@@ -1663,7 +1663,7 @@ API.knownList = function (c, d) {
   if (d.mine) {
     rows = (S.knownMine || []).filter((r) => r.active && canRowView_(c, r));
     const have = {}; rows.forEach((r) => { have[r.id] = true; });
-    Object.keys(S.known || {}).forEach((t) => (S.known[t] || []).forEach((r) => { if (r.active && !have[r.id] && leaderIsMe_(r.leader, c.name) && canRowView_(c, r)) { rows.push(r); have[r.id] = true; } }));
+    Object.keys(S.known || {}).forEach((t) => (S.known[t] || []).forEach((r) => { if (r.active && !have[r.id] && leaderWho_(r.leader, r.team_id).indexOf(c.id) >= 0 && canRowView_(c, r)) { rows.push(r); have[r.id] = true; } }));
   }
   else {
     const teams = pickTeams_(c, d, canKnown_);
@@ -1674,10 +1674,26 @@ API.knownList = function (c, d) {
     .sort((a, b) => a.name.localeCompare(b.name));
 };
 
-// чи вказаний(а) я в «Хто з лідерів веде» (там може бути кілька імен через кому); лише ім'я без прізвища — не рахуємо
-function leaderIsMe_(leader, name) {
-  if (!leader || !name) return false;
-  return String(leader).split(/\s*[,;/+&]\s*|\s+і\s+|\s+та\s+/).some((part) => { const sc = nameScore_(part, name); return sc.alike || sc.s >= 2; });
+// кого з учасників команди вказано в «Хто з лідерів веде» (там може бути кілька імен через кому).
+// Повне ім'я (у будь-якому порядку, зменшувальне, латиницею, з дрібною помилкою) — точно; одне слово («Артур», «Уткін») —
+// якщо в команді лише одна людина з таким ім'ям чи прізвищем.
+const LEAD_CACHE_ = {};
+function leaderWho_(leader, teamId) {
+  if (!leader || !teamId) return [];
+  const key = teamId + '|' + leader + '|' + (S.b && S.b.ver);
+  if (LEAD_CACHE_[key]) return LEAD_CACHE_[key];
+  const ppl = uniq_(loadRoles_().filter((r) => r.level === 'team' && r.unitId === teamId && r.status === ST.ACTIVE).map((r) => r.tgId))
+    .map((id) => ({ id: id, name: (getPerson_(id) || {}).name || '' })).filter((x) => x.name);
+  const out = [];
+  String(leader).split(/\s*[,;/+&]\s*|\s+і\s+|\s+та\s+/).map((x) => x.trim()).filter(Boolean).forEach((part) => {
+    const sc = ppl.map((p) => ({ p: p, s: nameScore_(part, p.name) }));
+    const full = sc.filter((x) => x.s.alike || x.s.s >= 2);
+    const hit = full.length ? full : (() => { const one = sc.filter((x) => x.s.s >= 1); return one.length === 1 ? one : []; })();
+    hit.forEach((x) => { if (out.indexOf(x.p.id) < 0) out.push(x.p.id); });
+  });
+  if (Object.keys(LEAD_CACHE_).length > 2000) Object.keys(LEAD_CACHE_).forEach((k) => { delete LEAD_CACHE_[k]; });
+  LEAD_CACHE_[key] = out;
+  return out;
 }
 function knownTargetCheck_(c, teamId) {
   if (teamId) { if (!loadStruct_().team[teamId]) bad_('Команду не знайдено.'); if (!canKnownEdit_(c, teamId)) deny_('Додавати знаних у команду можуть лише її учасники.'); }
@@ -4681,6 +4697,26 @@ async function handleAdmin(req, env, ctx, url) {
     });
     if (q.length) await db.batch(q);
     out.updated = q.length;
+    return json({ ok: true, out: out });
+  }
+  if (action === 'known-leaders') {
+    // скільки знаних з «веде» підтягнулось лідерам у «Мій список», а скільки ні — лише числа
+    const S0 = new Store(env, ctx); await S0.loadBase();
+    const rows = ((await db.prepare("SELECT id, team_id, leader, author_id FROM known WHERE active = 1 AND team_id <> '' AND COALESCE(leader, '') <> ''").all()).results) || [];
+    const out = use(S0, () => {
+      const o = { rows: rows.length, matched: 0, unmatched: 0, multi: 0, unmatchedOneWord: 0, unmatchedTeams: 0, leadersGetting: 0 };
+      const teams = {}, who = {};
+      rows.forEach((r) => {
+        const w = leaderWho_(r.leader, r.team_id);
+        if (w.length) { o.matched++; if (w.length > 1) o.multi++; w.forEach((id) => { who[id] = (who[id] || 0) + 1; }); }
+        else { o.unmatched++; teams[r.team_id] = true; if (nameToks_(r.leader).length <= 1) o.unmatchedOneWord++; }
+      });
+      o.unmatchedTeams = Object.keys(teams).length; o.leadersGetting = Object.keys(who).length;
+      // одне слово без збігу: є хтось у команді з таким словом? (кілька людей — неоднозначно) чи нікого (ще не зареєстрований)
+      o.unmatchedAmbiguous = rows.filter((r) => !leaderWho_(r.leader, r.team_id).length && loadRoles_().filter((x) => x.level === 'team' && x.unitId === r.team_id && x.status === ST.ACTIVE).some((x) => nameScore_(r.leader, (getPerson_(x.tgId) || {}).name || '').s >= 1)).length;
+      o.unmatchedNobody = o.unmatched - o.unmatchedAmbiguous;
+      return o;
+    });
     return json({ ok: true, out: out });
   }
   if (action === 'clog') {
