@@ -4717,6 +4717,16 @@ async function handleAdmin(req, env, ctx, url) {
       o.unmatchedNobody = o.unmatched - o.unmatchedAmbiguous;
       return o;
     });
+    // групи нерозпізнаних «веде»: скільки рядків, скільки слів, чи є така людина в базі (і з якими ролями) — без імен
+    out.groups = use(S0, () => {
+      const g = {};
+      rows.forEach((r) => { if (leaderWho_(r.leader, r.team_id).length) return; const k = r.team_id + '|' + nameToks_(r.leader).sort().join(' '); (g[k] = g[k] || { n: 0, team: r.team_id, leader: r.leader }).n++; });
+      return Object.keys(g).map((k) => g[k]).sort((a, b) => b.n - a.n).slice(0, 25).map((x) => {
+        const hits = Object.keys(S0.b.people).filter((id) => { const sc = nameScore_(x.leader, S0.b.people[id].name || ''); return sc.alike || sc.s >= 2 || (nameToks_(x.leader).length === 1 && sc.s >= 1); });
+        return { n: x.n, words: nameToks_(x.leader).length, inBase: hits.length,
+          roles: hits.slice(0, 3).map((id) => loadRoles_().filter((y) => y.tgId === id).map((y) => y.level + ':' + y.status + (y.unitId === x.team ? ':ця команда' : '')).join(' ')) };
+      });
+    });
     // розбір одного імені: хеш слова (напр. імені) — скільки рядків, чи є така людина в команді/базі, які в неї ролі
     if (body.word) {
       const W = String(body.word);
