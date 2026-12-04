@@ -4575,6 +4575,33 @@ async function handleAdmin(req, env, ctx, url) {
     }
     return json({ ok: true, out: out });
   }
+  if (action === 'known-move') {
+    // перенести знаних однієї людини на іншу в команді. Імена й команда приходять лише як SHA-256
+    // нормалізованого тексту (публічні логи не бачать імен); відповідь — тільки числа.
+    const norm = (x) => String(x || '').toLowerCase().replace(/[ʼ'’`]/g, '').replace(/ё/g, 'е').split(/\s+/).filter(Boolean).sort().join(' ');
+    const [people, teams] = await Promise.all([db.prepare('SELECT tg_id, name FROM people').all(), db.prepare('SELECT id, name FROM teams').all()]);
+    const hit = async (rows, h, f) => { const o = []; for (const r of rows) if ((await sha256hex_(norm(f(r)))) === h) o.push(r); return o; };
+    const tm = await hit(teams.results || [], String(body.team || ''), (r) => r.name);
+    const fr = await hit(people.results || [], String(body.from || ''), (r) => r.name);
+    const to = await hit(people.results || [], String(body.to || ''), (r) => r.name);
+    const out = { teams: tm.length, from: fr.length, to: to.length };
+    if (tm.length !== 1 || fr.length !== 1 || to.length !== 1) return json({ ok: false, out: out, error: 'ambiguous' });
+    const T = tm[0].id, F = fr[0], U = to[0];
+    const fw = norm(F.name).split(' '), uw = norm(U.name).split(' ');
+    const own = fw.filter((w) => uw.indexOf(w) < 0); // слова, що є лише в імені «від кого» (прізвище)
+    const rows = ((await db.prepare('SELECT id, author_id, leader FROM known WHERE team_id = ? AND active = 1').bind(T).all()).results) || [];
+    const byAuthor = rows.filter((r) => String(r.author_id) === String(F.tg_id));
+    const byLeader = rows.filter((r) => { const w = norm(r.leader).split(' ').filter(Boolean); return w.length && own.some((x) => w.indexOf(x) >= 0) && w.every((x) => fw.indexOf(x) >= 0); });
+    out.active = rows.length; out.byAuthor = byAuthor.length; out.byLeader = byLeader.length;
+    out.toInTeam = !!(await db.prepare("SELECT 1 FROM roles WHERE tg_id = ? AND level = 'team' AND unit_id = ? AND status = ?").bind(U.tg_id, T, ST.ACTIVE).first());
+    if (!body.apply) return json({ ok: true, dry: true, out: out });
+    const now = nowIso(), q = [];
+    byAuthor.forEach((r) => q.push(db.prepare('UPDATE known SET author_id = ?, updated = ? WHERE id = ?').bind(String(U.tg_id), now, r.id)));
+    byLeader.forEach((r) => q.push(db.prepare('UPDATE known SET leader = ?, updated = ? WHERE id = ?').bind(U.name, now, r.id)));
+    if (q.length) await db.batch(q);
+    out.updated = q.length;
+    return json({ ok: true, out: out });
+  }
   if (action === 'clog') {
     const r = await env.DB.prepare('SELECT ts, data FROM client_log ORDER BY ts DESC LIMIT 40').all();
     return json({ ok: true, rows: r.results || [] });

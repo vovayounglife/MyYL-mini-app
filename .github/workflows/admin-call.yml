@@ -1,0 +1,20 @@
+# Разова адмін-дія на сервері. Вхід — лише JSON без імен (імена передаються як SHA-256), вихід — числа.
+name: Адмін-дія
+on:
+  workflow_dispatch:
+    inputs:
+      action: { description: 'дія (/admin/<дія>)', required: true }
+      body: { description: 'JSON', required: true, default: '{}' }
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Виклик
+        env:
+          KEY: ${{ secrets.SYNC_KEY }}
+          ACT: ${{ inputs.action }}
+          BODY: ${{ inputs.body }}
+        run: |
+          for H in https://yl-mini-app.vova-younglife.workers.dev https://myyl-api.pages.dev; do
+            R=$(curl -s -m 60 -X POST "$H/admin/$ACT" -H "x-sync-key: $KEY" -H 'content-type: application/json' --data "$BODY") && [ -n "$R" ] && { echo "$R"; break; }
+          done
