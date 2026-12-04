@@ -1758,6 +1758,11 @@ API.knownMany = function (c, d) {
       if (r.team_id) teams[r.team_id] = true;
     });
     Object.keys(teams).forEach(refreshKnownCount_);
+  } else if (d.op === 'leader') {
+    // «Перекинути іншому лідеру»: хто з лідерів веде
+    const L = clip_(d.leader).slice(0, 80);
+    if (L.length < 2) bad_('Обери лідера.');
+    rows.forEach((r) => S.run('UPDATE known SET leader = ?, updated = ? WHERE id = ?', [L, now, r.id]));
   } else bad_('Невідома дія.');
   return { n: rows.length };
 };

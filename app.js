@@ -2444,6 +2444,8 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       const n = Object.keys(ksel).length;
       h += `<div class="card col ksel-bar"><div class="row between"><b>Вибрано: ${n}</b>${n ? '<button type="button" class="link-btn small" data-a="knownSelNone">Зняти все</button>' : ''}</div>
         ${n ? `<div class="xs muted">Перенести в колонку:</div><div class="pills" style="flex-wrap:wrap">${STAGES.map((st) => `<button type="button" class="pill st-pill st-${st[0]}" data-a="knownManyStage" data-st="${st[0]}">${esc(st[1])}</button>`).join('')}</div>
+        <button type="button" class="btn sm sec2" data-a="knownLeadOpen">👤 Перекинути іншому лідеру в команді</button>
+        ${k.lead ? knownLeadPick() : ''}
         <button type="button" class="btn sm ghost danger-t" data-a="knownManyDel">Видалити вибраних (${n})</button>` : ''}</div>`;
     }
     if (!list.length) return h + `<div class="note small">${k.mode === 'browse' ? 'Тут поки нікого немає.' : 'У твоєму списку ще нікого немає. Додай тих, кого знаєш по імені, — по одному або одразу списком.'}</div>`;
@@ -3389,8 +3391,34 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const q = el.value.trim().toLowerCase();
     document.querySelectorAll('#knownBoard .kcard').forEach((li) => { li.classList.toggle('hidden', !!q && li.dataset.name.indexOf(q) < 0); });
   };
+  // «Перекинути іншому лідеру»: люди команд, з яких вибрано знаних
+  function knownLeadPick() {
+    const L = S.known.lead;
+    if (L.busy) return '<div class="small muted">Завантажую команду…</div>';
+    if (!L.list.length) return '<div class="small muted">Не вдалося отримати склад команди</div>';
+    const multi = new Set(L.list.map((p) => p.teamId)).size > 1;
+    return `<div class="xs muted">Кому передати:</div><div class="pills" style="flex-wrap:wrap">${L.list.map((p) => `<button type="button" class="pill" data-a="knownLeadTo" data-n="${esc(p.name)}">${esc(p.name)}${multi ? ' · ' + esc(p.team) : ''}</button>`).join('')}</div>`;
+  }
+  A.knownLeadOpen = async () => {
+    const K = S.known;
+    if (K.lead) { K.lead = null; return render(); }
+    const ids = Object.keys(K.sel || {}), teams = [...new Set((K.list || []).filter((p) => ids.indexOf(p.id) >= 0).map((p) => p.teamId).filter(Boolean))];
+    K.lead = { busy: true, list: [] }; render();
+    try {
+      const L = teams.length ? await api('teamMembers', { units: teams.map((t) => 't:' + t) }) : [];
+      const seen = {};
+      K.lead = { list: L.filter((p) => p.roles.some((r) => /Капітан|Адмін|DGL|Лідер|Помічник/.test(r.label)) && !seen[p.name + p.teamId] && (seen[p.name + p.teamId] = true)).sort((a, b) => a.name.localeCompare(b.name, 'uk')) };
+    } catch (e) { K.lead = { list: [] }; toast(e.message); }
+    render();
+  };
+  A.knownLeadTo = async (d) => {
+    const ids = Object.keys(S.known.sel || {});
+    if (!ids.length || !(await confirmAsk('Передати ' + plural(ids.length, 'знаного', 'знаних', 'знаних') + ' лідеру ' + d.n + '?'))) return;
+    const r = await run(() => api('knownMany', { ids: ids, op: 'leader', leader: d.n }), 'Передано: тепер їх веде ' + d.n);
+    if (r) { S.known.sel = null; S.known.lead = null; loadKnown(); }
+  };
   // кілька знаних галочками
-  A.knownSelMode = () => { S.known.sel = S.known.sel ? null : {}; render(); };
+  A.knownSelMode = () => { S.known.sel = S.known.sel ? null : {}; S.known.lead = null; render(); };
   A.knownSel = (d) => { const s0 = S.known.sel; if (!s0) return; if (s0[d.id]) delete s0[d.id]; else s0[d.id] = true; const b = document.getElementById('knownBoard'), x = b ? b.scrollLeft : 0, y = window.scrollY; render(); const b2 = document.getElementById('knownBoard'); if (b2) b2.scrollLeft = x; window.scrollTo(0, y); };
   A.knownSelNone = () => { S.known.sel = {}; render(); };
   const knownMany = async (op, stage) => {
