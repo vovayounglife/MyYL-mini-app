@@ -4647,13 +4647,22 @@ async function handleAdmin(req, env, ctx, url) {
     out.leaderLikeSurname = lw.filter((w) => w.some((x) => pre.some((p) => x.indexOf(p) === 0))).length;
     out.leaderSharedOnly = lw.filter((w) => w.length && w.every((x) => uw.indexOf(x) >= 0 && fw.indexOf(x) >= 0)).length;
     out.leaderTo = lw.filter((w) => w.length && w.some((x) => uw.indexOf(x) >= 0 && fw.indexOf(x) < 0)).length;
-    out.leaderOther = rows.length - out.leaderEmpty - out.leaderLikeSurname - out.leaderSharedOnly - out.leaderTo;
+    out.leaderExtra = lw.filter((w) => w.some((x) => fw.indexOf(x) < 0 && uw.indexOf(x) < 0 && !pre.some((p) => x.indexOf(p) === 0))).length;
+    out.leaderWords = Math.max.apply(null, lw.map((w) => w.length).concat([0]));
     if (body.likeSurname) { byLeader.length = 0; rows.forEach((r, i) => { if (lw[i].some((x) => pre.some((p) => x.indexOf(p) === 0))) byLeader.push(r); }); out.byLeader = byLeader.length; }
     out.toInTeam = !!(await db.prepare("SELECT 1 FROM roles WHERE tg_id = ? AND level = 'team' AND unit_id = ? AND status = ?").bind(U.tg_id, T, ST.ACTIVE).first());
     if (!body.apply) return json({ ok: true, dry: true, out: out });
     const now = nowIso(), q = [];
     byAuthor.forEach((r) => q.push(db.prepare("UPDATE known SET author_id = ?, team_id = ?, prev_team = '', updated = ? WHERE id = ?").bind(String(U.tg_id), T, now, r.id)));
-    byLeader.forEach((r) => q.push(db.prepare('UPDATE known SET leader = ?, updated = ? WHERE id = ?').bind(U.name, now, r.id)));
+    // з поля «веде» прибираємо лише «від кого» (слова, схожі на його прізвище); якщо «кому» там ще немає — дописуємо
+    const ownW = (x) => { const n = norm(x); return own.indexOf(n) >= 0 || pre.some((p) => n.indexOf(p) === 0); };
+    byLeader.forEach((r) => {
+      const parts = String(r.leader || '').split(/\s*[,;/+&]\s*|\s+і\s+|\s+та\s+/).map((x) => x.trim()).filter(Boolean)
+        .filter((part) => !part.split(/\s+/).some(ownW));
+      const hasU = parts.some((part) => part.split(/\s+/).some((x) => uw.indexOf(norm(x)) >= 0 && fw.indexOf(norm(x)) < 0));
+      if (!hasU) parts.push(U.name);
+      q.push(db.prepare('UPDATE known SET leader = ?, updated = ? WHERE id = ?').bind(parts.join(', '), now, r.id));
+    });
     if (q.length) await db.batch(q);
     out.updated = q.length;
     return json({ ok: true, out: out });
