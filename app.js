@@ -800,6 +800,7 @@
   // ── головна: блоки, які людина сама вмикає й пересуває («Налаштувати вигляд екрану») ──
   const HOME_DEF = [
     ['alerts', 'Сповіщення', 'нові заявки, задачі й опитування'],
+    ['duty', 'Моя відповідальність', 'твої ролі на найближчому клубі'],
     ['week', 'Мій тиждень', 'клуб, мала група, контактна робота'],
     ['quick', 'Швидко внести', 'кнопки для швидкого звіту'],
     ['ws', 'Робочий простір', 'задачі з дедлайнами'],
@@ -838,6 +839,14 @@
       return qt.length ? `<div class="sec">Швидко внести</div><div class="grid${qt.length === 3 ? '3' : '2'}">${qt.join('')}</div>` : '';
     };
     B.ws = () => wsHomeCard();
+    // ролі, на які мене поставили в плані клубу, — якщо клуб у найближчі 7 днів
+    B.duty = () => {
+      const L = (m.clubPlans || []).filter((cp) => cp.plan && cp.plan.mine && cp.plan.mine.length && cp.plan.date && daysTo(cp.plan.date) >= 0 && daysTo(cp.plan.date) <= 7);
+      if (!L.length) return '';
+      return `<div class="card duty"><div class="duty-h">📌 Моя відповідальність на цей тиждень</div>${L.map((cp) => `<button type="button" class="duty-i" data-a="clubGo" data-t="${esc(cp.teamId)}">
+        <span class="duty-r">${cp.plan.mine.map((x) => `<b>${esc(x)}</b>`).join(' · ')}</span>
+        <span class="xs muted">${esc(whenLine(cp.plan.date))}${L.length > 1 || (m.clubPlans || []).length > 1 ? ' · ' + esc(cp.team) : ''}${cp.plan.topic ? ' · ' + esc(cp.plan.topic) : ''}</span></button>`).join('')}</div>`;
+    };
     B.club = () => clubHomeCards();
     // головні розділи: моя команда, знані, корисні ресурси, задачі
     B.tiles = () => {
