@@ -352,6 +352,8 @@ ok(r.ok, 'знані: зміна етапу');
   ok(r.ok && r.data.n === 2, 'знані: перекинуто іншому лідеру');
   r = await api(LEAD, 'knownList', { teamId: capTeam.id });
   ok(r.data.filter((x) => /^Тимчасовий/.test(x.name)).every((x) => x.leader === 'Кап Тан'), 'знані: тепер їх веде інший лідер');
+  r = await api(CAP, 'knownList', { mine: true });
+  ok(r.ok && r.data.filter((x) => /^Тимчасовий/.test(x.name)).length === 2, 'знані: у «Мій список» підтягуються ті, кого я веду');
   r = await api(SUG, 'knownMany', { teamId: capTeam.id, ids: ids, op: 'archive' });
   r = await api(LEAD, 'knownMany', { teamId: capTeam.id, ids: ids, op: 'archive' });
   ok(r.ok && r.data.n === 2, 'знані: двох прибрано разом');

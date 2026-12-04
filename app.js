@@ -2425,7 +2425,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (k.edit) return knownEditView();
     if (k.detail) return knownDetailView();
     const canBrowse = (caps().knownTeams || []).length > 0;
-    let h = header('Знані по імені', k.mode === 'browse' ? pickLabel('known') : 'Ті, кого вніс ти');
+    let h = header('Знані по імені', k.mode === 'browse' ? pickLabel('known') : 'Ті, кого ти вніс(ла) або ведеш');
     if (canBrowse) h += `<div class="seg" role="tablist"><button type="button" role="tab" class="${k.mode !== 'browse' ? 'on' : ''}" data-a="knownMode" data-m="mine">Мій список</button><button type="button" role="tab" class="${k.mode === 'browse' ? 'on' : ''}" data-a="knownMode" data-m="browse">Регіон · ерія · команда</button></div>`;
     if (k.mode === 'browse') h += picker('known');
     const targets = knownTargets();

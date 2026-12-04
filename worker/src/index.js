@@ -227,6 +227,8 @@ async function runAs_(S, tgUser, action, d, viewAs, actAs) {
     if (need.events) await S.loadEvents();
     if (need.known) {
       if (d.mine || (body.action !== 'knownList' && !str_(d.teamId))) await S.loadKnownMine(String(tgUser.id));
+      // «Мій список» — також знані моїх команд, де я вказаний(а) в «Хто з лідерів веде»
+      if (d.mine && body.action === 'knownList') await S.loadKnownTeams(uniq_(S.b.roles.filter((r) => r.tgId === String(tgUser.id) && r.level === 'team' && r.status === ST.ACTIVE).map((r) => r.unitId)));
       if (!d.mine) await S.loadKnownTeams(unitTeams_(S.b, d));
       const rid = str_(d.id || (d.item && d.item.id));
       if (rid) await S.loadKnownRow(rid);
@@ -1658,7 +1660,11 @@ const NO_TEAM = 'Без команди';
 API.knownList = function (c, d) {
   const st = loadStruct_();
   let rows;
-  if (d.mine) rows = (S.knownMine || []).filter((r) => r.active && canRowView_(c, r));
+  if (d.mine) {
+    rows = (S.knownMine || []).filter((r) => r.active && canRowView_(c, r));
+    const have = {}; rows.forEach((r) => { have[r.id] = true; });
+    Object.keys(S.known || {}).forEach((t) => (S.known[t] || []).forEach((r) => { if (r.active && !have[r.id] && leaderIsMe_(r.leader, c.name) && canRowView_(c, r)) { rows.push(r); have[r.id] = true; } }));
+  }
   else {
     const teams = pickTeams_(c, d, canKnown_);
     if (!teams.length) deny_();
@@ -1668,6 +1674,11 @@ API.knownList = function (c, d) {
     .sort((a, b) => a.name.localeCompare(b.name));
 };
 
+// чи вказаний(а) я в «Хто з лідерів веде» (там може бути кілька імен через кому); лише ім'я без прізвища — не рахуємо
+function leaderIsMe_(leader, name) {
+  if (!leader || !name) return false;
+  return String(leader).split(/\s*[,;/+&]\s*|\s+і\s+|\s+та\s+/).some((part) => { const sc = nameScore_(part, name); return sc.alike || sc.s >= 2; });
+}
 function knownTargetCheck_(c, teamId) {
   if (teamId) { if (!loadStruct_().team[teamId]) bad_('Команду не знайдено.'); if (!canKnownEdit_(c, teamId)) deny_('Додавати знаних у команду можуть лише її учасники.'); }
   else if (!canNoTeam_(c)) deny_();
