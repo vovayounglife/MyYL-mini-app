@@ -315,7 +315,7 @@
     if (screen === 'home' && !S.events) loadEvents();
     if (screen === 'calendar' && S.events) { /* показуємо, що є, і тихо оновлюємо */ }
     if (screen === 'calendar') { S.ev = o.ev || null; S.evForm = null; loadEvents(); }
-    if (screen === 'add') { if (o.type) { S.addKnown = false; S.addFin = false; } S.fx.data = null; initAdd(o.type, o.teamId); }
+    if (screen === 'add') { if (o.type) { S.addKnown = false; S.addFin = false; } S.fx.data = null; S.myReps = null; initAdd(o.type, o.teamId); }
     if (screen === 'stats') { if (o.scope) setPick('stats', o.scope); ensurePick('stats'); if (o.cat) S.stats.cat = o.cat; if (S.stats.cat === 'my') loadMyStats(); else loadStats(); }
     if (screen === 'known') { S.known.detail = null; S.known.edit = null; S.known.bulk = null; S.known.sel = null; if (S.known.mode === 'browse') ensurePick('known', ownTeamKeys('known')); loadKnown(); }
     if (screen === 'team') { S.team.open = null; S.team.sel = null; S.tcEdit = null; S.tcard = {}; ensurePick('team', ownTeamKeys('team')); loadTeam(); }
@@ -1002,8 +1002,10 @@
     const kn = canKnownAdd();
     const fin = (c.financeEdit || []).length > 0;
     const showFin = fin && (S.addFin || (!types.length && !kn));
-    let h = header('Внести');
-    if (types.length + (kn ? 1 : 0) + (fin ? 1 : 0) > 1) h += `<div class="seg">${types.map((t) => `<button type="button" class="${a && t.k === a.type && !S.addKnown && !showFin ? 'on' : ''}" data-a="addType" data-type="${t.k}">${t.short}</button>`).join('')}${kn ? `<button type="button" class="${!showFin && (S.addKnown || !types.length) ? 'on' : ''}" data-a="addKnownTab">Знані</button>` : ''}${fin ? `<button type="button" class="${showFin ? 'on' : ''}" data-a="addFinTab">Каса</button>` : ''}</div>`;
+    const ed = a && a.editId;
+    let h = header(ed ? 'Виправити запис' : 'Внести', ed ? 'зміни побачить уся статистика' : '');
+    if (ed) h += `<div class="note small">✏️ Виправляєш: <b>${esc(typeOf(a.type).label || a.type)}</b> від ${esc(fmtDay(a.origDate))}${a.teamsLabel ? ' · ' + esc(a.teamsLabel) : ''}</div>`;
+    else if (types.length + (kn ? 1 : 0) + (fin ? 1 : 0) > 1) h += `<div class="seg">${types.map((t) => `<button type="button" class="${a && t.k === a.type && !S.addKnown && !showFin ? 'on' : ''}" data-a="addType" data-type="${t.k}">${t.short}</button>`).join('')}${kn ? `<button type="button" class="${!showFin && (S.addKnown || !types.length) ? 'on' : ''}" data-a="addKnownTab">Знані</button>` : ''}${fin ? `<button type="button" class="${showFin ? 'on' : ''}" data-a="addFinTab">Каса</button>` : ''}</div>`;
     if (showFin) return h + finAddView();
     if (S.addKnown || !types.length) {
       if (!kn) return h + '<div class="empty">Для твоєї ролі немає що вносити</div>';
@@ -1013,12 +1015,13 @@
         <button type="button" class="link-btn" data-a="tabGo" data-s="known">Відкрити мій список знаних →</button></div>`;
     }
     if (!a || !a.type) return h + '<div class="empty">Для твоєї ролі немає звітів</div>';
-    if (a.type === 'club') {
+    if (ed) { /* команда і тип не змінюються */ }
+    else if (a.type === 'club') {
       h += teamSelect(c.report[a.type], a.teamId, 'addTeam');
       const lc = (me().lastClubs || {})[a.teamId];
       h += `<div class="xs muted" style="margin-top:-4px">${lc ? 'Останній внесений клуб: ' + esc(fmtDay(lc.date)) + (lc.none ? ' · клубу не було' : ' · ' + lc.leaders + ' л · ' + lc.teens + ' п') : 'Клубів цієї команди ще не вносили'}</div>`;
     }
-    else { const ts = c.report[a.type] || []; h += `<div class="small muted">Вносиш за себе · зараховується ${ts.length ? (ts.length > 1 ? 'всім твоїм командам: ' : 'команді ') + '<b>' + esc(ts.map(teamName).join(', ')) + '</b>' : '<b>' + esc((c.reportSelf || {}).unit || '') + '</b>'}</div>`; }
+    else if (!ed) { const ts = c.report[a.type] || []; h += `<div class="small muted">Вносиш за себе · зараховується ${ts.length ? (ts.length > 1 ? 'всім твоїм командам: ' : 'команді ') + '<b>' + esc(ts.map(teamName).join(', ')) + '</b>' : '<b>' + esc((c.reportSelf || {}).unit || '') + '</b>'}</div>`; }
     // клуб — лише окремою подією з датою, коли він відбувся
     if (a.type === 'club') a.mode = 'event';
     else h += `<div class="pills">${[['event', 'Окрема подія'], ['week', 'Підсумок тижня']].map((m) => `<button type="button" class="pill${a.mode === m[0] ? ' on' : ''}" data-a="addMode" data-m="${m[0]}">${m[1]}</button>`).join('')}</div>`;
@@ -1049,9 +1052,36 @@
       }
       h += '</div>';
     }
+    if (ed) {
+      h += `<button type="button" class="btn" data-a="repSave">${icon('check', 18)} Зберегти зміни</button>
+        <div class="grid2"><button type="button" class="btn ghost" data-a="repCancel">Скасувати</button><button type="button" class="btn ghost danger-t" data-a="repDel">Видалити запис</button></div>`;
+      return h;
+    }
     h += `<button type="button" class="btn" data-a="addSave">Зберегти</button>`;
     h += `<button type="button" class="btn ghost" data-a="markNone" data-type="${a.type}" data-team="${esc(a.teamId)}">${typeOf(a.type).none}</button>`;
+    h += myRepsCard();
     return h;
+  }
+  // ── мої останні внесені: можна відкрити й виправити ──
+  const REP_IC = { club: '🎉', mg: '📖', kr: '🤝' };
+  function repLine(r) {
+    if (r.none) return typeOf(r.type).none || 'не було';
+    if (r.type === 'kr') return (r.hours || 0) + ' год' + (r.note ? ' · ' + r.note : '');
+    return plural(r.teens, 'підліток', 'підлітки', 'підлітків') + (r.newT ? ' · нових ' + r.newT : '') + (r.topic ? ' · ' + r.topic : '');
+  }
+  function myRepsCard() {
+    const L = S.myReps;
+    if (!L) { loadMyReps(); return ''; }
+    if (!L.length) return '';
+    return `<div class="sec">Мої останні внесені</div><div class="card list">${L.map((r) => `<button type="button" class="li" ${r.canEdit ? `data-a="repEdit" data-id="${esc(r.id)}"` : 'disabled'}>
+      <span style="font-size:20px">${REP_IC[r.type] || '📝'}</span><span class="grow"><span class="b" style="display:block">${esc(typeOf(r.type).label || r.type)} · ${esc(fmtDay(r.date))}${r.mode === 'week' ? ' (тиждень)' : ''}</span>
+      <span class="xs muted">${esc(repLine(r))}${r.type === 'club' && r.teams.length ? ' · ' + esc(r.teams[0]) : ''}</span></span>${r.canEdit ? '<span class="muted">✏️</span>' : ''}</button>`).join('')}</div>
+      <div class="xs muted center">Натисни на запис, щоб виправити кількість, дату чи тему</div>`;
+  }
+  async function loadMyReps() {
+    S.myReps = [];
+    try { S.myReps = await api('myReports', {}); } catch (e) { S.myReps = []; }
+    if (S.screen === 'add') render();
   }
 
   // ───────────── КАЛЕНДАР ─────────────
@@ -3050,6 +3080,31 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     }
   };
   A.addAtt = (d, el) => { S.add.att[d.id] = el.checked; S.add.teens = Object.keys(S.add.att).filter((k) => S.add.att[k]).length; render(); };
+  A.repEdit = (d) => {
+    const r = (S.myReps || []).filter((x) => x.id === d.id)[0];
+    if (!r) return;
+    S.addKnown = false; S.addFin = false;
+    S.add = { type: r.type, teamId: r.teamId, mode: r.mode === 'none' ? 'event' : r.mode, date: r.date, teens: r.teens, newT: r.newT, leaders: r.leaders, parents: r.parents,
+      hours: r.hours || 1, topic: r.topic, note: r.note, mark: r.attendees.length > 0, att: Object.fromEntries(r.attendees.map((x) => [x, true])),
+      editId: r.id, origDate: r.date, wasNone: r.none, teamsLabel: r.teams.join(', ') };
+    if (S.add.mark && !S.knownCache[r.teamId]) A.addMark(null, { checked: true });
+    render(); window.scrollTo(0, 0);
+  };
+  A.repCancel = () => { initAdd(S.add.type); render(); window.scrollTo(0, 0); };
+  A.repSave = async () => {
+    const a = S.add;
+    if (a.type === 'kr' && !(Number(a.hours) > 0)) return toast('Вкажи кількість годин');
+    if (a.type !== 'kr' && !(Number(a.teens) > 0)) return toast('Вкажи кількість учасників');
+    const res = await run(() => api('reportEdit', { id: a.editId, mode: a.mode, date: a.date, teens: a.teens, newT: a.newT, leaders: a.leaders, parents: a.parents, hours: a.hours,
+      topic: a.topic, note: a.note, attendees: a.mark ? Object.keys(a.att).filter((k) => a.att[k]) : [] }), 'Запис виправлено');
+    if (res) { S.me.week = res.week; if (res.myWeek) S.me.myWeek = res.myWeek; S.myStats = null; S.stats.data = null; initAdd(a.type); loadMyReps(); window.scrollTo(0, 0); }
+  };
+  A.repDel = async () => {
+    const a = S.add;
+    if (!(await confirmAsk('Видалити цей запис? Він зникне зі статистики (копія залишиться в архіві видалень).'))) return;
+    const res = await run(() => api('reportDelete', { id: a.editId }), 'Видалено');
+    if (res) { S.me.week = res.week; if (res.myWeek) S.me.myWeek = res.myWeek; S.myStats = null; S.stats.data = null; initAdd(a.type); loadMyReps(); window.scrollTo(0, 0); }
+  };
   A.addSave = async () => {
     const a = S.add;
     if (!a.teamId) return toast('Обери команду');

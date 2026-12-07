@@ -1410,6 +1410,24 @@ console.log('   тижневих нагадувань:', rem.length, rem.map((s)
 const capMsg = rem.find((s) => s.chat_id === '4');
 ok(!capMsg && !rem.some((s) => /Мала група|Контактна/.test(s.text)) && rem.every((s) => /Клуб/.test(s.text)), 'тижневе нагадування: лише клуб, і лише якщо не здано');
 ok(evr.length === 2, 'нагадування про подію двом учасникам');
+// ── мої останні внесені: виправити й видалити ──
+{
+  let r = await api(LEAD, 'saveReport', { type: 'mg', mode: 'event', date: T.kyivDay(new Date()), teens: 3, newT: 0, leaders: 1, topic: 'Тест-виправлення' });
+  r = await api(LEAD, 'myReports', {});
+  const m = r.data.find((x) => x.topic === 'Тест-виправлення');
+  ok(r.ok && m && m.teens === 3 && m.canEdit, 'мої внесені: мала група в списку');
+  r = await api(LEAD, 'reportEdit', { id: m.id, mode: 'event', date: m.date, teens: 7, newT: 2, leaders: 2, topic: 'Тест-виправлено', note: 'ok' });
+  ok(r.ok, 'мої внесені: виправив');
+  r = await api(LEAD, 'myReports', {});
+  const m2 = r.data.find((x) => x.id === m.id);
+  ok(m2 && m2.teens === 7 && m2.newT === 2 && m2.topic === 'Тест-виправлено', 'мої внесені: зміни збереглись');
+  r = await api(SUG, 'reportEdit', { id: m.id, teens: 1 });
+  ok(!r.ok, 'мої внесені: чужий запис не змінити');
+  r = await api(LEAD, 'reportDelete', { id: m.id });
+  r = await api(LEAD, 'myReports', {});
+  ok(!r.data.some((x) => x.id === m.id), 'мої внесені: видалив');
+}
+
 // ── картка команди ──
 {
   let r = await api(CAP, 'teamCardSave', { teamId: capTeam.id, founded: '2019', phase: 'growing', info: { day: 'Пʼятниця', time: '18:00', place: 'Школа №5', note: 'Перша команда в місті' } });

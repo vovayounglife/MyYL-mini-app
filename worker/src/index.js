@@ -159,7 +159,7 @@ const NEEDS = {
   clubPage: { log: 'week', clubs: true, plans: 'team', ideas: true }, clubPlanSave: { clubs: true, plans: 'team' }, clubPlanDone: { log: 'week', ck: true, clubs: true, plans: 'team' },
   clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true }, ideaBankDel: {}, trashList: { trash: true }, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
   saveReport: { log: 'week', ck: true }, knownList: { known: true }, knownSave: { known: true }, knownArchive: { known: true }, knownBulk: { known: true }, knownStage: { known: true }, knownMany: { known: true },
-  teamMembers: {}, teamCard: { clubs: true }, teamCardSave: {}, financeGet: { finance: true }, financeSave: { finance: true },
+  teamMembers: {}, myReports: { myReps: true }, reportEdit: { myReps: true, log: 'week', ck: true }, reportDelete: { myReps: true, log: 'week', ck: true }, teamCard: { clubs: true }, teamCardSave: {}, financeGet: { finance: true }, financeSave: { finance: true },
   finTx: { finance: true, ftx: true }, finTxAdd: { finance: true, ftx: true }, finTxDelete: { finance: true, ftx: true },
   events: { events: true }, eventSave: { events: true }, eventDelete: { events: true }, rsvp: { events: true },
   structureTree: {}, roleTitle: {}, areaSave: {}, teamSave: {}, teamDelete: { usage: true }, stats: { log: 'stats', clubs: true }, clubEdit: { clubs: true }, clubDelete: { clubs: true }, dupes: {}, dupMerge: {}, dupSkip: {}, clubPick: {}, bugSend: {}, bugs: { bugs: true }, bugDone: { bugs: true }, nudge: { log: 'week' },
@@ -217,6 +217,7 @@ async function runAs_(S, tgUser, action, d, viewAs, actAs) {
     if (need.log === 'stats') await S.loadLog(statsFromWeek(d.period, d), true);
     if (need.log === 'report') await S.loadLog(weekKey_(/^\d{4}-\d{2}-\d{2}$/.test(d.from || '') ? d.from : kyivDay(new Date())), true);
     if (need.clubs) await S.loadClubs(body.action, d);
+    if (need.myReps) S.myReps = (((await S.db.prepare('SELECT * FROM reports WHERE author_id = ? ORDER BY created DESC LIMIT 80').bind(String(tgUser.id)).all()).results) || []);
     if (need.plans) await S.loadPlans(need.plans === 'team' ? str_(d.teamId) : need.plans === 'done' ? '*done' : null);
     if (need.ideas) await S.loadIdeas(str_(d.teamId));
     if (need.trash) await S.loadTrash(str_(d.cat), Number(d.before) || 0);
@@ -1433,6 +1434,54 @@ API.saveReport = function (c, d) {
   S.run('INSERT INTO reports (' + keys.join(', ') + ') VALUES (' + keys.map(() => '?').join(',') + ')', keys.map((k) => row[k]));
   S.log.push(logFromRow(row));
   });
+  return { week: weekStatus_(c), myWeek: myWeek_(c) };
+};
+
+// ── мої останні внесені: переглянути й виправити ──
+// мала група й КР зараховуються всім моїм командам (кілька рядків з однаковим pid) — показуємо й міняємо як один запис
+function myRepGroups_(c) {
+  const g = {}, order = [];
+  (S.myReps || []).forEach((r) => { const k = r.pid || r.id; if (!g[k]) { g[k] = []; order.push(k); } g[k].push(r); });
+  const st = loadStruct_();
+  return order.map((k) => {
+    const rows = g[k], r = rows[0];
+    return { id: r.id, key: k, type: r.type, date: r.date, created: r.created, none: r.mode === MODE.none, mode: r.mode === MODE.week ? 'week' : r.mode === MODE.none ? 'none' : 'event',
+      teens: r.count || 0, newT: r.new_t || 0, leaders: r.leaders || 0, parents: r.parents || 0, hours: r.hours || 0, topic: r.topic || '', note: r.note || '',
+      attendees: String(r.attendees || '').split(',').filter(Boolean), teamId: r.team_id || '', teams: rows.map((x) => (st.team[x.team_id] || {}).name).filter(Boolean),
+      canEdit: r.type !== 'club' || canClubFix_(c, r.team_id) };
+  });
+}
+API.myReports = function (c) { return myRepGroups_(c).slice(0, 10); };
+function myRepFind_(c, id) {
+  const r = (S.myReps || []).filter((x) => x.id === str_(id))[0];
+  if (!r) bad_('Запис не знайдено — можна виправляти лише свої останні записи.');
+  if (r.type === 'club' && !canClubFix_(c, r.team_id)) deny_('Змінювати звіт за клуб можуть Капітан, Адмін команди, Еріа Директор і Еріа Адмін.');
+  return { r: r, rows: r.pid ? S.myReps.filter((x) => x.pid === r.pid) : [r] };
+}
+API.reportEdit = function (c, d) {
+  const F = myRepFind_(c, d.id), r = F.r, type = r.type;
+  const n = (v) => { const x = Number(v); return isFinite(x) && x >= 0 ? x : 0; };
+  const today = kyivDay(new Date());
+  const mode = d.mode === 'none' ? 'none' : d.mode === 'week' && type !== 'club' ? 'week' : 'event';
+  const none = mode === 'none';
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(d.date || '') && d.date <= today ? d.date : r.date;
+  const v = { date: date, week: weekKey_(date), mode: MODE[mode],
+    count: none || type === 'kr' ? 0 : n(d.teens), new_t: none || type === 'kr' ? 0 : n(d.newT), leaders: none || type === 'kr' ? 0 : n(d.leaders), parents: none || type !== 'club' ? 0 : n(d.parents),
+    hours: none || type !== 'kr' ? 0 : n(d.hours), topic: type === 'mg' ? clip_(d.topic) : '', note: clip_(d.note) };
+  if (Array.isArray(d.attendees)) v.attendees = d.attendees.map(String).join(',');
+  const keys = Object.keys(v);
+  F.rows.forEach((x) => S.run('UPDATE reports SET ' + keys.map((k) => k + ' = ?').join(', ') + ' WHERE id = ?', keys.map((k) => v[k]).concat([x.id])));
+  // тижневий статус рахуємо вже з виправленими даними
+  const ids = F.rows.map((x) => x.id);
+  S.log = (S.log || []).filter((x) => ids.indexOf(x.id) < 0).concat(F.rows.map((x) => logFromRow(Object.assign({}, x, v))));
+  return { week: weekStatus_(c), myWeek: myWeek_(c) };
+};
+API.reportDelete = function (c, d) {
+  const F = myRepFind_(c, d.id), r = F.r;
+  trash_(c, 'reports', (TYPE_LABEL[r.type] || r.type) + ' · ' + r.date + ' · ' + (r.mode === MODE.none ? 'не було' : r.type === 'kr' ? (r.hours || 0) + ' год' : (r.count || 0) + ' підл.'), r, { teamId: r.team_id || '' });
+  F.rows.forEach((x) => S.run('DELETE FROM reports WHERE id = ?', [x.id]));
+  const ids = F.rows.map((x) => x.id);
+  S.log = (S.log || []).filter((x) => ids.indexOf(x.id) < 0);
   return { week: weekStatus_(c), myWeek: myWeek_(c) };
 };
 
