@@ -672,7 +672,9 @@ ok(r.ok && r.data.mine.status === 'doing', 'задачі: статус «в пр
 tk = (await api(AD, 'tasks')).data.list.find((t) => t.id === taskId);
 ok(tk.oversee && tk.people.find((p) => p.tgId === '4').note === 'Зібрав половину' && tk.doing === 1, 'задачі: автор бачить стан і нотатки');
 tk = (await api(RD, 'tasks')).data.list.find((t) => t.id === taskId);
-ok(tk && tk.oversee, 'задачі: регіональний (вища роль) теж бачить хід');
+ok(!tk, 'задачі: інші (навіть вищі ролі) не бачать чужу задачу');
+r = await api(RD, 'taskNudge', { id: taskId });
+ok(!r.ok, 'задачі: нагадує лише автор');
 r = await api(SUG, 'taskStatus', { id: taskId, status: 'done' });
 ok(!r.ok, 'задачі: не виконавець не змінює статус');
 sent.length = 0;

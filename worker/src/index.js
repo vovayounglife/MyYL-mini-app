@@ -2727,17 +2727,18 @@ function taskOut_(c, t) {
   const ppl = S.taskPeople.filter((x) => x.taskId === t.id);
   const mine = ppl.filter((x) => x.tgId === c.id)[0];
   const self = t.audience === 'Собі';
-  const see = !self && oversees_(c, t);
+  // задачу бачать лише автор і ті, кому доручили; хід виконання всіх — лише автор
+  const see = !self && t.authorId === c.id;
   const o = { self: self, id: t.id, title: t.title, desc: t.desc, due: t.due, author: t.author, audience: t.audience, created: t.created, closed: t.closed, total: ppl.length,
     done: ppl.filter((x) => x.status === 'done').length, doing: ppl.filter((x) => x.status === 'doing').length, mine: mine ? { status: mine.status, note: mine.note } : null,
-    oversee: see, canEdit: t.authorId === c.id || isSuper_(c) };
+    oversee: see, canEdit: t.authorId === c.id };
   if (see) o.people = ppl.map((x) => ({ tgId: x.tgId, name: (getPerson_(x.tgId) || {}).name || x.name, status: x.status, note: x.note, updated: x.updated }))
     .sort((a, b) => ['doing', 'todo', 'done'].indexOf(a.status) - ['doing', 'todo', 'done'].indexOf(b.status) || a.name.localeCompare(b.name));
   return o;
 }
 API.tasks = function (c) {
   // «Задача собі» бачить лише автор
-  const list = S.tasks.filter((t) => (t.audience === 'Собі' ? t.authorId === c.id : oversees_(c, t) || S.taskPeople.some((x) => x.taskId === t.id && x.tgId === c.id))).map((t) => taskOut_(c, t));
+  const list = S.tasks.filter((t) => t.authorId === c.id || (t.audience !== 'Собі' && S.taskPeople.some((x) => x.taskId === t.id && x.tgId === c.id))).map((t) => taskOut_(c, t));
   return { list: list.sort((a, b) => (a.closed ? 1 : 0) - (b.closed ? 1 : 0) || (a.due || '9') .localeCompare(b.due || '9') || (a.created < b.created ? 1 : -1)), canCreate: canBroadcast_(c), canSelf: c.roles.length > 0 };
 };
 API.taskSave = function (c, d) {
@@ -2778,14 +2779,15 @@ function myTP_(list, c, id, what) {
   if (!(x.authorId === c.id || isSuper_(c))) deny_('Це може зробити лише автор.');
   return x;
 }
+const myTask_ = (c, id) => { const t = S.tasks.filter((y) => y.id === str_(id))[0]; if (!t) bad_('Задачу не знайдено.'); if (t.authorId !== c.id) deny_('Це може зробити лише автор задачі.'); return t; };
 API.taskClose = function (c, d) {
-  const t = myTP_(S.tasks, c, d.id, 'Задачу');
+  const t = myTask_(c, d.id);
   t.closed = d.reopen ? '' : nowIso();
   S.run('UPDATE tasks SET closed = ? WHERE id = ?', [t.closed, t.id]);
   return taskOut_(c, t);
 };
 API.taskDelete = function (c, d) {
-  const t = myTP_(S.tasks, c, d.id, 'Задачу');
+  const t = myTask_(c, d.id);
   trash_(c, 'tasks', t.title || t.text || '', t);
   S.run('DELETE FROM task_people WHERE task_id = ?', [t.id]);
   S.run('DELETE FROM tasks WHERE id = ?', [t.id]);
@@ -2794,7 +2796,7 @@ API.taskDelete = function (c, d) {
 // нагадати тим, хто ще не виконав
 API.taskNudge = function (c, d) {
   const t = S.tasks.filter((x) => x.id === str_(d.id))[0];
-  if (!t || !oversees_(c, t)) deny_();
+  if (!t || t.authorId !== c.id) deny_();
   const ids = S.taskPeople.filter((x) => x.taskId === t.id && x.status !== 'done').map((x) => x.tgId).filter((id) => wants_(id, 'tasks'));
   ids.forEach((id) => sendApp_(id, '⏰ <b>Нагадування про задачу</b> від ' + authorLine_(c, t.units) + '\n\n<b>' + esc_(t.title) + '</b>' + (t.due ? '\nТермін: ' + fmtDue_(t.due) : ''), 'Відкрити задачу', 'tasks'));
   bcLog_('task', 'Нагадування про задачу: ' + t.title, 'хто ще не виконав', ids.length, c);
