@@ -337,6 +337,8 @@
     if (screen === 'res') { S.res.form = null; loadRes(); }
     if (screen === 'dirs') { ensurePick('dirs'); loadDirs(); }
     if (screen === 'mcp') { S.mcp = null; loadMcp(); }
+    if (screen === 'sus') { S.sus = null; loadSus(); }
+    if (screen === 'more' && caps().isSuper && !VIEW_AS && S.susN == null) { S.susN = 0; api('bankSuspects', {}).then((r) => { S.susN = r.items.length; if (S.screen === 'more') render(); }).catch(() => {}); }
     if (screen === 'tasks') { S.tasks.open = o.id || null; S.tasks.form = null; S.tasks.find = null; loadTasks(); }
     if (screen === 'polls') { S.polls.form = null; loadPolls(); }
     if (screen === 'myyl') { S.myyl.open = null; S.tcard = {}; S.tcEdit = null; loadMyyl(); }
@@ -824,6 +826,23 @@
     return h;
   };
 
+
+  // ───────────── ПІДОЗРІЛІ ІДЕЇ (лише власник) ─────────────
+  async function loadSus() { try { S.sus = Object.assign(S.sus || {}, { data: await api('bankSuspects', {}) }); S.susN = S.sus.data.items.length; } catch (e) { S.sus = { err: e.message }; } if (S.screen === 'sus') render(); }
+  VIEWS.sus = function () {
+    const U = S.sus || {}, d = U.data;
+    let h = header('Підозрілі ідеї', 'не потрапляють у банк ідей, поки ти не пропустиш');
+    if (U.err) return h + `<div class="note small">${esc(U.err)}</div>`;
+    if (!d) return h + loading();
+    if (!d.items.length) return h + '<div class="empty">Підозрілих ідей немає 🎉<br><span class="small muted">Сюди потрапляють ігри, пісні й теми з клубів, які схожі на набір букв чи цифр.</span></div>';
+    const sel = U.sel || (U.sel = {}), n = Object.keys(sel).length, cat = (k) => (d.cats.find((c) => c[0] === k) || [0, k])[1];
+    h += `<div class="row between"><span class="small muted">${plural(d.items.length, 'ідея', 'ідеї', 'ідей')}</span><button type="button" class="link-btn small" data-a="susAll">${n === d.items.length ? 'Зняти все' : 'Вибрати все'}</button></div>`;
+    h += `<div class="card list">${d.items.map((x) => `<div class="li" style="align-items:flex-start;gap:10px"><button type="button" class="bank-ck${sel[x.key] ? ' on' : ''}" data-a="susSel" data-k="${esc(x.key)}" aria-label="Вибрати">${sel[x.key] ? '✓' : ''}</button>
+      <span class="grow"><span class="xs muted">${esc(cat(x.cat))}</span><br><b>${esc(x.text)}</b>${x.desc ? `<br><span class="small">${esc(x.desc)}</span>` : ''}<br><span class="xs muted">${x.team ? 'команда «' + esc(x.team) + '»' : ''}${x.date ? ' · ' + esc(fmtDay(x.date)) : ''}</span>
+      <span class="row" style="gap:12px;margin-top:6px"><button type="button" class="link-btn xs" data-a="susOne" data-k="${esc(x.key)}" data-op="ok">✓ Пропустити</button><button type="button" class="link-btn xs danger-t" data-a="susOne" data-k="${esc(x.key)}" data-op="del">🗑 Видалити</button></span></span></div>`).join('')}</div>`;
+    if (n) h += `<div class="bank-del"><span class="grow small">Вибрано: <b>${n}</b></span><button type="button" class="btn sm" data-a="susDo" data-op="ok">✓ Пропустити</button><button type="button" class="btn sec2 sm danger-t" data-a="susDo" data-op="del">🗑 Видалити</button></div>`;
+    return h;
+  };
 
   // ───────────── ПІДКЛЮЧИТИ СВІЙ ШІ (MCP) ─────────────
   const MCP_HOST = () => (window.YL_CONFIG || {}).API_URL || API_HOSTS[0] || '';
@@ -2489,6 +2508,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const adm = !c.isSuper || VIEW_AS ? [] : [
       { k: 'usage', label: 'Ліміти Cloudflare', sub: 'скільки використано з безкоштовного: запити, база, швидкість', icon: 'stats', ic: 'ic-teal' },
       { k: 'bcAll', label: 'Усі розсилки', sub: 'хто, коли, кому й що — від людей і від імені бота', icon: 'send', ic: 'ic-coral' },
+      { k: 'sus', label: 'Підозрілі ідеї', sub: 'схоже на набір букв — пропустити в банк ідей чи видалити', icon: 'idea', ic: 'ic-yellow', badge: S.susN || 0 },
       { k: 'trash', label: 'Архів видалень', sub: 'усе, що прибрали в застосунку — за розділами', icon: 'doc', ic: 'ic-coral' },
       { k: 'bugs', label: 'Помилки, коментарі, ідеї', sub: 'що пишуть користувачі', icon: 'bell', ic: 'ic-purple', badge: me().bugsOpen },
       { k: 'dupes', label: 'Можливі дублікати', sub: 'схожі імена, латиниця й кирилиця — обʼєднати чи залишити', icon: 'club', ic: 'ic-yellow' }];
@@ -2501,7 +2521,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       <span class="grow"><span class="b" style="display:block">${esc(m.label)}</span><span class="small muted">${esc(m.sub)}</span></span>${m.badge ? `<span class="badge">${m.badge}</span>` : ''}<span class="muted">${icon('chev', 18)}</span></button>`).join('')}</div>`;
     let h = header('Ще'), adminAt = -1;
     moreSections().forEach(([t, items]) => {
-      if (items.length) h += `<div class="sec">${t}</div>` + list(items);
+      if (items.length) h += `<div class="sec more-sec">${t}</div>` + list(items);
       if (t === '🛠 Адмінка' && items.length) adminAt = h.length;
     });
     const tail = h.length;
@@ -2916,6 +2936,15 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.back = back;
   A.tab = (d) => go(d.s);
   A.tabGo = (d) => go(d.s);
+  A.susSel = (d) => { const s0 = S.sus.sel; if (s0[d.k]) delete s0[d.k]; else s0[d.k] = true; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.susAll = () => { const U = S.sus; U.sel = Object.keys(U.sel).length === U.data.items.length ? {} : Object.fromEntries(U.data.items.map((x) => [x.key, true])); render(); };
+  const susRun = async (keys, op) => {
+    if (op === 'del' && !(await confirmAsk('Видалити ' + plural(keys.length, 'ідею', 'ідеї', 'ідей') + '? Вони не потраплять у банк (копія — в архіві видалень).'))) return;
+    const r = await run(() => api('bankModerate', { keys: keys, op: op }), op === 'ok' ? 'Пропущено в банк ідей' : 'Видалено');
+    if (r) { S.sus.sel = {}; S.bank.data = null; loadSus(); }
+  };
+  A.susOne = (d) => susRun([d.k], d.op);
+  A.susDo = (d) => susRun(Object.keys(S.sus.sel || {}), d.op);
   A.mcpNew = async () => {
     if (S.mcp && S.mcp.info && S.mcp.info.has && !(await confirmAsk('Створити нове посилання? Старе одразу перестане працювати — його доведеться замінити у своєму ШІ.'))) return;
     const r = await run(() => api('mcpKey', { op: 'new' }), 'Посилання створено');

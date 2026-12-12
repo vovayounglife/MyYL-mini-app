@@ -158,7 +158,7 @@ function bad_(msg) { throw new ApiError('bad_request', msg); }
 const NEEDS = {
   me: { log: 'week', events: true, tp: true, ck: true, bugCount: true, lastClubs: true, plans: 'open' },
   clubPage: { log: 'week', clubs: true, plans: 'team', ideas: true, rates: 'team' }, clubRate: { plans: 'team', rates: 'team' }, clubPlanSave: { clubs: true, plans: 'team' }, clubPlanDone: { log: 'week', ck: true, clubs: true, plans: 'team' },
-  clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true, rates: 'all' }, ideaBankDel: {}, trashList: { trash: true }, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
+  clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true, rates: 'all' }, bankSuspects: { plans: 'done', bankSeed: true, rates: 'all' }, bankModerate: {}, ideaBankDel: {}, trashList: { trash: true }, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
   saveReport: { log: 'week', ck: true }, knownList: { known: true }, knownSave: { known: true }, knownArchive: { known: true }, knownBulk: { known: true }, knownStage: { known: true }, knownMany: { known: true },
   mcpKey: { mcp: true }, mcpInfo: {}, reportAsk: { askRow: true }, reportAnswer: { myQs: true }, teamMembers: {}, myReports: { myReps: true, myQs: true }, reportEdit: { myReps: true, log: 'week', ck: true }, reportDelete: { myReps: true, log: 'week', ck: true }, teamCard: { clubs: true }, teamCardSave: {}, financeGet: { finance: true }, financeSave: { finance: true },
   finTx: { finance: true, ftx: true }, finTxAdd: { finance: true, ftx: true }, finTxDelete: { finance: true, ftx: true },
@@ -3770,8 +3770,47 @@ API.clubIdeaDel = function (c, d) {
 // ── «Банк ідей»: усе, що команди вже провели на клубах (теми, проповіді, ігри, пісні), без повторів ──
 const BANK_CATS = [['topic', 'Теми клубів'], ['sermon', 'Проповіді'], ['game', 'Ігри'], ['ggame', 'Загальні ігри'], ['quest', 'Квести'], ['song', 'Пісні'], ['movie', 'Фільми']];
 function bankKey_(t) { return String(t || '').toLowerCase().replace(/[ʼ'’`"«»]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
+// схоже на набір букв і цифр? (тоді — на модерацію власнику, а не одразу в банк)
+const VOW_ = /[аеєиіїоуюяёыэaeiouy]/i;
+function bankSuspect_(t) {
+  const x = String(t || '').trim();
+  if (!x) return false;
+  const letters = (x.match(/\p{L}/gu) || []).length, digits = (x.match(/\d/g) || []).length;
+  if (!letters) return true;
+  if (digits > 3 && digits >= letters / 2) return true;              // більше цифр, ніж слів
+  const lo = x.toLowerCase();
+  if (/(\p{L})\1{2,}/u.test(lo) || /([^\p{L}\s])\1{3,}/u.test(lo)) return true;   // жжж, !!!!
+  if (/(qwer|wert|asdf|sdfg|zxcv|йцук|цуке|фыва|фіва|ывап|івап|ячсм|олдж|прол|ghjk|hjkl|uiop|щзхї)/.test(lo)) return true;   // клавіатурне «натискання»
+  if ((lo.match(/\S+/g) || []).some((w) => w.length >= 5 && /\p{L}/u.test(w) && /\d/.test(w) && !/^\d+[-–]?(й|го|ий|а|і)$/u.test(w))) return true;   // abc123
+  const words = x.toLowerCase().match(/\p{L}+/gu) || [];
+  const bad = words.filter((w) => w.length >= 4 && (!VOW_.test(w) || /[^аеєиіїоуюяёыэaeiouy\s'ʼ’-]{5,}/i.test(w) || (/[a-z]/.test(w) && /[а-яіїєґё]/.test(w))));
+  if (bad.length && bad.length >= Math.ceil(words.length / 2)) return true;   // слова без голосних, 5+ приголосних підряд, суміш абеток
+  if (words.length === 1 && words[0].length >= 4) { const v = (words[0].match(/[аеєиіїоуюяёыэaeiouy]/gi) || []).length; if (v / words[0].length < 0.2) return true; }
+  return false;
+}
+function bankOk_() { try { return JSON.parse(S.setting('BANK_OK') || '[]'); } catch (e) { return []; } }
 API.ideaBank = function (c) {
   if (!c.roles.length && !isOffice_(c)) deny_('Банк ідей відкривається після підтвердження ролі.');
+  const B = bankBuild_();
+  return { cats: BANK_CATS, items: B.items, canDel: isSuper_(c) && !c.actor, specials: CLUB_SPECIAL, suspects: isSuper_(c) && !c.actor ? B.sus.length : 0 };
+};
+// лише власник: підозрілі ідеї на модерацію
+API.bankSuspects = function (c) {
+  if (!isSuper_(c) || c.actor) deny_();
+  return { cats: BANK_CATS, items: bankBuild_().sus };
+};
+API.bankModerate = function (c, d) {
+  if (!isSuper_(c) || c.actor) deny_();
+  const keys = (Array.isArray(d.keys) ? d.keys : []).map(String).filter((k) => /^[a-z]+\|/.test(k)).slice(0, 500);
+  if (!keys.length) bad_('Нічого не вибрано.');
+  const name = d.op === 'ok' ? 'BANK_OK' : 'BANK_HIDE';
+  if (d.op !== 'ok') keys.forEach((k) => trash_(c, 'bank', k.split('|').slice(1).join('|'), { key: k }, { info: 'підозріла ідея — видалено на модерації' }));
+  const L = uniq_((d.op === 'ok' ? bankOk_() : bankHidden_()).concat(keys)).slice(-5000);
+  S.b.settings[name] = JSON.stringify(L);
+  S.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [name, S.b.settings[name]], true);
+  return { n: keys.length };
+};
+function bankBuild_() {
   const st = loadStruct_(), by = {};
   const letters = (t) => (String(t || '').match(/\p{L}/gu) || []).length;
   // середня оцінка гри: з оцінок клубів, де її проводили
@@ -3784,7 +3823,9 @@ API.ideaBank = function (c) {
     // гра без зрозумілого опису — нову не беремо, але її оцінки додаємо до вже відомої
     if ((cat === 'game' || cat === 'ggame') && letters(desc) < 10) { if (x) (rates || []).forEach((v) => x.rs.push(v)); else (pend[k] = pend[k] || []).push.apply(pend[k], rates || []); return; }
     const th = p.special && CLUB_SPECIAL[p.special] ? p.special : '';
-    if (!x) { by[k] = { cat: cat, text: text, desc: desc, team: team, date: p.date, teams: team ? [team] : [], themes: th ? [th] : [], rs: (rates || []).slice() }; return; }
+    const sus = bankSuspect_(text) || (desc && (cat === 'game' || cat === 'ggame') && bankSuspect_(desc));
+    if (!x) { by[k] = { cat: cat, text: text, desc: desc, team: team, date: p.date, teams: team ? [team] : [], themes: th ? [th] : [], rs: (rates || []).slice(), sus: sus }; return; }
+    if (!sus) x.sus = false;
     if (desc.length > x.desc.length) { x.desc = desc; x.team = team; x.date = p.date; }
     if (team && x.teams.indexOf(team) < 0) x.teams.push(team);
     if (th && x.themes.indexOf(th) < 0) x.themes.push(th);
@@ -3811,9 +3852,12 @@ API.ideaBank = function (c) {
   // прибране власником застосунку не показуємо
   const hid = {};
   bankHidden_().forEach((k) => { hid[k] = true; });
-  const items = Object.keys(by).filter((k) => !hid[k]).map((k) => Object.assign(by[k], { key: k })).sort((a, b) => b.teams.length - a.teams.length || (a.order != null && b.order != null ? a.order - b.order : 0) || (a.date < b.date ? 1 : -1));
-  items.forEach((x) => { const rs = x.rs || []; x.rating = rs.length ? Math.round(rs.reduce((a, b) => a + b, 0) / rs.length * 10) / 10 : 0; x.rated = rs.length; delete x.rs; x.themes = x.themes || []; });
-  return { cats: BANK_CATS, items: items, canDel: isSuper_(c) && !c.actor, specials: CLUB_SPECIAL };
+  const okK = {}; bankOk_().forEach((k) => { okK[k] = true; });
+  const sus = Object.keys(by).filter((k) => !hid[k] && by[k].sus && !by[k].pick && !okK[k]).map((k) => ({ key: k, cat: by[k].cat, text: by[k].text, desc: by[k].desc, team: by[k].team, date: by[k].date }));
+  const susK = {}; sus.forEach((x) => { susK[x.key] = true; });
+  const items = Object.keys(by).filter((k) => !hid[k] && !susK[k]).map((k) => Object.assign(by[k], { key: k })).sort((a, b) => b.teams.length - a.teams.length || (a.order != null && b.order != null ? a.order - b.order : 0) || (a.date < b.date ? 1 : -1));
+  items.forEach((x) => { const rs = x.rs || []; x.rating = rs.length ? Math.round(rs.reduce((a, b) => a + b, 0) / rs.length * 10) / 10 : 0; x.rated = rs.length; delete x.rs; delete x.sus; x.themes = x.themes || []; });
+  return { items: items, sus: sus };
 };
 function bankHidden_() { try { return JSON.parse(S.setting('BANK_HIDE') || '[]'); } catch (e) { return []; } }
 // лише власник: прибрати вибрані ідеї з банку

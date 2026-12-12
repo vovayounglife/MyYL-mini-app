@@ -1331,12 +1331,23 @@ ok(r.ok && !r.data.recent.length, 'статистика: офіс по Укра�
   ok(r.ok && p.data.plan.special === 'christmas', 'тематичний клуб: Різдво');
   await api(CAP, 'saveReport', { type: 'club', teamId: tid, mode: 'event', date: p.data.plan.date, teens: 15 });
   await api(CAP, 'clubPage', { teamId: tid });
+  p = await api(CAP, 'clubPage', { teamId: tid });
+  await api(CAP, 'clubPlanSave', { teamId: tid, id: p.data.plan.id, date: p.data.plan.date, topic: 'Звичайний', program: [{ kind: 'game', name: 'qwerty123', desc: 'Якісь правила гри для перевірки' }] });
+  await api(CAP, 'saveReport', { type: 'club', teamId: tid, mode: 'event', date: p.data.plan.date, teens: 12 });
+  await api(CAP, 'clubPage', { teamId: tid });
   const bank = await api(SUG, 'ideaBank', {});
   const B = bank.data.items, has = (cat, t) => B.filter((x) => x.cat === cat && x.text.toLowerCase().replace(/[^а-яіїєґa-z ]/g, '') === t);
   ok(bank.ok && has('game', 'крокодил').length === 1 && !has('game', 'мафія').length && !B.some((x) => x.text === 'Х') && has('game', 'квач').length === 1, 'банк ідей: ігри без повторів і без незрозумілих (' + B.map((x) => x.cat + ':' + x.text).join(', ') + ')');
   ok(has('topic', 'блудний син').length === 1 && has('sermon', 'батько чекає').length === 1 && has('sermon', 'батько чекає')[0].desc === 'Лк 15:11-32' && has('song', 'way maker').length === 1 && B[0].team, 'банк ідей: теми, проповіді з місцем Біблії, пісні, назва команди');
   ok(has('game', 'сніжки з паперу').length === 1 && has('game', 'сніжки з паперу')[0].themes.indexOf('christmas') >= 0, 'банк ідей: ідеї тематичного клубу з темою');
   ok(has('game', 'крокодил')[0].rating > 0, 'банк ідей: оцінка гри ' + JSON.stringify(has('game', 'крокодил')[0]));
+  ok(!B.some((x) => x.text === 'qwerty123'), 'банк ідей: підозріла гра не потрапила одразу');
+  let sus = await api(VOVA, 'bankSuspects', {});
+  const sx = sus.ok && sus.data.items.find((x) => x.text === 'qwerty123');
+  ok(sx, 'підозрілі ідеї: є на модерації');
+  ok(!(await api(SUG, 'bankSuspects', {})).ok, 'підозрілі ідеї: лише власник');
+  await api(VOVA, 'bankModerate', { keys: [sx.key], op: 'ok' });
+  ok((await api(SUG, 'ideaBank', {})).data.items.some((x) => x.text === 'qwerty123') && !(await api(VOVA, 'bankSuspects', {})).data.items.some((x) => x.text === 'qwerty123'), 'підозрілі ідеї: пропущено в банк');
 }
 
 // ── «Переглянути, як» (лише власник) ──
