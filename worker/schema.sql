@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS checkins (tg_id TEXT NOT NULL, week TEXT NOT NULL, cl
 CREATE TABLE IF NOT EXISTS bugs (id TEXT PRIMARY KEY, tg_id TEXT, name TEXT, text TEXT, screen TEXT, info TEXT, created TEXT, done TEXT, kind TEXT);
 CREATE TABLE IF NOT EXISTS club_plans (
   id TEXT PRIMARY KEY, team_id TEXT NOT NULL, date TEXT, topic TEXT, sermon TEXT, preacher TEXT, scripture TEXT, program TEXT, roles TEXT, note TEXT,
-  status TEXT DEFAULT 'plan', report TEXT, report_id TEXT, created TEXT, updated TEXT, author_id TEXT, done_at TEXT, done_by TEXT, format TEXT
+  status TEXT DEFAULT 'plan', report TEXT, report_id TEXT, created TEXT, updated TEXT, author_id TEXT, done_at TEXT, done_by TEXT, format TEXT, special TEXT
 );
 CREATE INDEX IF NOT EXISTS club_plans_team ON club_plans (team_id, status);
 CREATE TABLE IF NOT EXISTS club_ideas (
@@ -126,3 +126,6 @@ CREATE INDEX IF NOT EXISTS reports_author ON reports (author_id, type);
 CREATE INDEX IF NOT EXISTS known_author ON known (author_id, active);
 CREATE INDEX IF NOT EXISTS known_added ON known (added);
 CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, ver INTEGER, data TEXT);
+
+CREATE TABLE IF NOT EXISTS club_rates (plan_id TEXT NOT NULL, team_id TEXT, tg_id TEXT NOT NULL, name TEXT, club INTEGER, games TEXT, note TEXT, at TEXT, PRIMARY KEY (plan_id, tg_id));
+CREATE INDEX IF NOT EXISTS club_rates_team ON club_rates (team_id);

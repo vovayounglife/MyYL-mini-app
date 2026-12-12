@@ -675,6 +675,13 @@ tk = (await api(RD, 'tasks')).data.list.find((t) => t.id === taskId);
 ok(!tk, 'задачі: інші (навіть вищі ролі) не бачать чужу задачу');
 r = await api(RD, 'taskNudge', { id: taskId });
 ok(!r.ok, 'задачі: нагадує лише автор');
+r = await api(AD, 'taskPeopleFind', { q: '' });
+ok(r.ok && r.data.some((p) => p.id === '4') && !r.data.some((p) => p.id === '3'), 'задачі: поіменно — люди з моєї зони');
+r = await api(AD, 'taskSave', { title: 'Подзвонити батькам', people: ['4', '999999'] });
+ok(r.ok && r.data.count === 1, 'задачі: доручено конкретній людині (чужих відкинуто)');
+let tk2 = (await api(CAP, 'tasks')).data.list.find((t) => t.title === 'Подзвонити батькам');
+ok(tk2 && tk2.mine && tk2.audience === 'Кап Тан', 'задачі: людина бачить задачу, «Кому» — її імʼя');
+ok(!(await api(LEAD, 'tasks')).data.list.some((t) => t.title === 'Подзвонити батькам'), 'задачі: інші не бачать');
 r = await api(SUG, 'taskStatus', { id: taskId, status: 'done' });
 ok(!r.ok, 'задачі: не виконавець не змінює статус');
 sent.length = 0;
@@ -1309,10 +1316,27 @@ ok(r.ok && !r.data.recent.length, 'статистика: офіс по Укра�
   p = await api(CAP, 'clubPage', { teamId: tid });
   ok(p.data.archive.length === 2 && p.data.archive[0].date === nd && p.data.archive[0].report.teens === 11 && p.data.plan.date === plus(nd, 7), 'звіт через «Внести» → план сам в архіві');
   r = await api(CAP, 'clubPlanSave', { teamId: tid, id: 'старий', topic: 'x' }); ok(!r.ok, 'наш клуб: застарілий план не перезаписує');
+  // оцінка клубу і тематичний клуб
+  ok(p.data.rate && p.data.rate.planId === p.data.archive[0].id && p.data.rate.games.length === 2, 'оцінити клуб: останній проведений, дві гри');
+  r = await api(LEAD, 'clubRate', { teamId: tid, planId: p.data.rate.planId, club: 5, games: { 0: 5, 1: 3 }, note: 'Більше часу на гру' });
+  ok(r.ok, 'оцінити клуб: лідер оцінив');
+  r = await api(SUG, 'clubRate', { teamId: tid, planId: p.data.rate.planId, club: 4, games: { 0: 4 } });
+  ok(r.ok, 'оцінити клуб: сахарок оцінив');
+  p = await api(CAP, 'clubPage', { teamId: tid });
+  ok(p.data.rate.n === 2 && p.data.rate.club === 4.5 && p.data.rate.gamesAvg['0'].avg === 4.5 && p.data.rate.notes.length === 1, 'оцінити клуб: середні й коментар бачить капітан');
+  let ps = await api(SUG, 'clubPage', { teamId: tid });
+  ok(ps.data.rate.mine.club === 4 && !ps.data.rate.notes.length, 'оцінити клуб: сахарок бачить свою оцінку, без чужих коментарів');
+  r = await api(CAP, 'clubPlanSave', { teamId: tid, id: p.data.plan.id, date: p.data.plan.date, topic: 'Різдвяний клуб', special: 'christmas', program: [{ kind: 'game', name: 'Сніжки з паперу', desc: 'Кидаємо паперові сніжки в коло' }] });
+  p = await api(CAP, 'clubPage', { teamId: tid });
+  ok(r.ok && p.data.plan.special === 'christmas', 'тематичний клуб: Різдво');
+  await api(CAP, 'saveReport', { type: 'club', teamId: tid, mode: 'event', date: p.data.plan.date, teens: 15 });
+  await api(CAP, 'clubPage', { teamId: tid });
   const bank = await api(SUG, 'ideaBank', {});
   const B = bank.data.items, has = (cat, t) => B.filter((x) => x.cat === cat && x.text.toLowerCase().replace(/[^а-яіїєґa-z ]/g, '') === t);
   ok(bank.ok && has('game', 'крокодил').length === 1 && !has('game', 'мафія').length && !B.some((x) => x.text === 'Х') && has('game', 'квач').length === 1, 'банк ідей: ігри без повторів і без незрозумілих (' + B.map((x) => x.cat + ':' + x.text).join(', ') + ')');
   ok(has('topic', 'блудний син').length === 1 && has('sermon', 'батько чекає').length === 1 && has('sermon', 'батько чекає')[0].desc === 'Лк 15:11-32' && has('song', 'way maker').length === 1 && B[0].team, 'банк ідей: теми, проповіді з місцем Біблії, пісні, назва команди');
+  ok(has('game', 'сніжки з паперу').length === 1 && has('game', 'сніжки з паперу')[0].themes.indexOf('christmas') >= 0, 'банк ідей: ідеї тематичного клубу з темою');
+  ok(has('game', 'крокодил')[0].rating > 0, 'банк ідей: оцінка гри ' + JSON.stringify(has('game', 'крокодил')[0]));
 }
 
 // ── «Переглянути, як» (лише власник) ──

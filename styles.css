@@ -763,3 +763,7 @@ html.dark .wth { background: color-mix(in srgb, var(--dc) 30%, transparent); col
 .kck { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 6px; border: 2px solid var(--teal); margin-right: 6px; font-size: 12px; color: #fff; vertical-align: -3px; }
 .ksel-on .kck { background: var(--teal); }
 .ksel-bar { position: sticky; top: 8px; z-index: 5; gap: 8px; }
+.stars { display: inline-flex; gap: 2px; flex: none; }
+.star { background: none; border: 0; font-size: 26px; line-height: 1; padding: 2px; color: rgba(127, 127, 127, .35); }
+.star.on { color: #f4a623; }
+.cl-special { display: inline-block; font-weight: 700; font-size: 14px; padding: 4px 10px; border-radius: 999px; background: rgba(240, 106, 60, .14); }

@@ -156,8 +156,8 @@ function bad_(msg) { throw new ApiError('bad_request', msg); }
 // Які дані потрібні кожній дії (завантажуються до запуску логіки)
 const NEEDS = {
   me: { log: 'week', events: true, tp: true, ck: true, bugCount: true, lastClubs: true, plans: 'open' },
-  clubPage: { log: 'week', clubs: true, plans: 'team', ideas: true }, clubPlanSave: { clubs: true, plans: 'team' }, clubPlanDone: { log: 'week', ck: true, clubs: true, plans: 'team' },
-  clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true }, ideaBankDel: {}, trashList: { trash: true }, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
+  clubPage: { log: 'week', clubs: true, plans: 'team', ideas: true, rates: 'team' }, clubRate: { plans: 'team', rates: 'team' }, clubPlanSave: { clubs: true, plans: 'team' }, clubPlanDone: { log: 'week', ck: true, clubs: true, plans: 'team' },
+  clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true, rates: 'all' }, ideaBankDel: {}, trashList: { trash: true }, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
   saveReport: { log: 'week', ck: true }, knownList: { known: true }, knownSave: { known: true }, knownArchive: { known: true }, knownBulk: { known: true }, knownStage: { known: true }, knownMany: { known: true },
   teamMembers: {}, myReports: { myReps: true }, reportEdit: { myReps: true, log: 'week', ck: true }, reportDelete: { myReps: true, log: 'week', ck: true }, teamCard: { clubs: true }, teamCardSave: {}, financeGet: { finance: true }, financeSave: { finance: true },
   finTx: { finance: true, ftx: true }, finTxAdd: { finance: true, ftx: true }, finTxDelete: { finance: true, ftx: true },
@@ -167,7 +167,7 @@ const NEEDS = {
   myylTree: {}, broadcastInfo: { bc: true }, bcAll: { bc: true }, broadcast: {}, report: { log: 'report', known: true }, knownExport: { known: true },
   dirStats: { log: 'stats' }, installStats: {}, photoSet: {}, photoPref: {}, homeSet: {},
   resList: { res: true }, resSave: { res: true }, resDecide: { res: true }, resDelete: { res: true },
-  audCount: {}, permsGet: {}, permSet: {}, permReset: {}, tasks: { tp: true }, taskSave: { tp: true }, taskStatus: { tp: true }, taskClose: { tp: true }, taskDelete: { tp: true }, taskNudge: { tp: true },
+  audCount: {}, permsGet: {}, permSet: {}, permReset: {}, tasks: { tp: true }, taskSave: { tp: true }, taskPeopleFind: {}, taskStatus: { tp: true }, taskClose: { tp: true }, taskDelete: { tp: true }, taskNudge: { tp: true },
   polls: { tp: true }, pollSave: { tp: true }, pollVote: { tp: true }, pollClose: { tp: true }, pollDelete: { tp: true },
 };
 
@@ -220,6 +220,8 @@ async function runAs_(S, tgUser, action, d, viewAs, actAs) {
     if (need.myReps) S.myReps = (((await S.db.prepare('SELECT * FROM reports WHERE author_id = ? ORDER BY created DESC LIMIT 80').bind(String(tgUser.id)).all()).results) || []);
     if (need.plans) await S.loadPlans(need.plans === 'team' ? str_(d.teamId) : need.plans === 'done' ? '*done' : null);
     if (need.ideas) await S.loadIdeas(str_(d.teamId));
+    if (need.rates) S.rates = (((need.rates === 'team' ? await S.db.prepare('SELECT * FROM club_rates WHERE team_id = ? ORDER BY at DESC LIMIT 600').bind(str_(d.teamId)).all()
+      : await S.db.prepare('SELECT plan_id, games FROM club_rates').all()).results) || []).map((r) => Object.assign({}, r, { games: (() => { try { return JSON.parse(r.games || '{}'); } catch (e) { return {}; } })() }));
     if (need.trash) await S.loadTrash(str_(d.cat), Number(d.before) || 0);
     if (need.bankSeed) S.bankSeed = ((await S.db.prepare("SELECT * FROM club_ideas WHERE team_id = '_bank' ORDER BY created").all()).results || []);
     if (need.lastClubs) S.lastClubRows = await S.loadLastClubs();
@@ -2741,13 +2743,33 @@ API.tasks = function (c) {
   const list = S.tasks.filter((t) => t.authorId === c.id || (t.audience !== 'Собі' && S.taskPeople.some((x) => x.taskId === t.id && x.tgId === c.id))).map((t) => taskOut_(c, t));
   return { list: list.sort((a, b) => (a.closed ? 1 : 0) - (b.closed ? 1 : 0) || (a.due || '9') .localeCompare(b.due || '9') || (a.created < b.created ? 1 : -1)), canCreate: canBroadcast_(c), canSelf: c.roles.length > 0 };
 };
+// кому можна доручити поіменно: люди в межах моєї відповідальності з ролями нижче моєї (власник — усі)
+function taskPeoplePool_(c) {
+  const sup = isSuper_(c), out = {};
+  loadRoles_().filter((r) => r.status === ST.ACTIVE && r.tgId !== c.id && isReal_(r.tgId) && (sup || c.roles.some((m) => m.key !== 'SUPER' && m.rank < r.rank && covers_(m, r.level, r.unitId))))
+    .forEach((r) => { const o = out[r.tgId] || (out[r.tgId] = { id: r.tgId, name: (getPerson_(r.tgId) || {}).name || r.name || '', roles: [] }); o.roles.push(r.label + (r.level === 'nat' ? '' : ' · ' + unitName_(r.level, r.unitId))); });
+  return out;
+}
+API.taskPeopleFind = function (c, d) {
+  if (!canBroadcast_(c)) deny_();
+  const q = String(d.q || '').trim().toLowerCase(), pool = taskPeoplePool_(c);
+  return Object.keys(pool).map((k) => pool[k]).filter((p) => p.name && (!q || p.name.toLowerCase().indexOf(q) >= 0 || nameScore_(q, p.name).s >= 1))
+    .sort((a, b) => a.name.localeCompare(b.name, 'uk')).slice(0, 40).map((p) => ({ id: p.id, name: p.name, role: p.roles.slice(0, 2).join(', ') }));
+};
 API.taskSave = function (c, d) {
   // «Задача собі» — може кожен; іншим — Капітан і вище
   if (!d.self && !canBroadcast_(c)) deny_('Створювати задачі можуть Капітан і вищі ролі.');
   const title = clip_(d.title).slice(0, 200);
   if (title.length < 2) bad_('Напиши, що треба зробити.');
   const due = /^\d{4}-\d{2}-\d{2}$/.test(d.due || '') ? d.due : '';
-  const a = d.self ? { ids: [c.id], units: [], roles: [], label: 'Собі' } : audience_(c, d, 'part.tasks');
+  let a;
+  if (d.self) a = { ids: [c.id], units: [], roles: [], label: 'Собі' };
+  else if (Array.isArray(d.people) && d.people.length) {
+    // поіменно: лише люди з моєї зони відповідальності
+    const pool = taskPeoplePool_(c), ids = uniq_(d.people.map(String)).filter((id) => pool[id]).slice(0, 200);
+    const nm = ids.map((id) => pool[id].name);
+    a = { ids: ids, units: [], roles: [], label: nm.slice(0, 3).join(', ') + (nm.length > 3 ? ' і ще ' + (nm.length - 3) : '') };
+  } else a = audience_(c, d, 'part.tasks');
   if (!a.ids.length) bad_('За цим вибором ще нікого немає.');
   if (a.ids.length > 1500) bad_('Забагато людей — звузь вибір.');
   const t = { id: uid_(), title: title, desc: clip_(d.desc), due: due, units: a.units, roles: a.roles, audience: a.label, authorId: c.id, author: c.name, authorRank: topRank_(c), created: nowIso(), closed: '' };
@@ -3294,12 +3316,15 @@ const IDEA_CATS = [['game', 'Гра'], ['ggame', 'Загальна гра'], ['s
 const PROG_KINDS = ['game', 'ggame', 'song', 'talk', 'other'];
 // формат клубу: клуб, квест, фільм або свій (свої формати команди зберігаються й пропонуються далі)
 const CLUB_FORMATS = { club: 'Клуб', quest: 'Квест', movie: 'Фільм' };
+// тематичні (особливі) клуби — їхні ідеї в банку позначаються темою
+const CLUB_SPECIAL = { easter: '🐣 Пасха', christmas: '🎄 Різдво', thanks: '🍂 День Подяки' };
+const RATE_KINDS = ['game', 'ggame'];
 const fmtOf_ = (v) => clipN_(v, 60);
 const CLUB_ROLE_HINTS = ['Ведучий', 'Гра', 'Пісні й музика', 'Зустріч підлітків', 'Перекус', 'Техніка й звук', 'Молитва', 'Фото'];
 function planFromRow_(r) {
   const j = (x, def) => { try { return x ? JSON.parse(x) : def; } catch (e) { return def; } };
   return { id: r.id, teamId: r.team_id, date: r.date || '', topic: r.topic || '', sermon: r.sermon || '', preacher: r.preacher || '', scripture: r.scripture || '', program: j(r.program, []), roles: j(r.roles, []), note: r.note || '',
-    format: r.format || '', status: r.status || 'plan', report: j(r.report, null), reportId: r.report_id || '', created: r.created || '', updated: r.updated || '', doneAt: r.done_at || '', doneBy: r.done_by || '' };
+    format: r.format || '', special: CLUB_SPECIAL[r.special] ? r.special : '', status: r.status || 'plan', report: j(r.report, null), reportId: r.report_id || '', created: r.created || '', updated: r.updated || '', doneAt: r.done_at || '', doneBy: r.done_by || '' };
 }
 function teamRank_(c, teamId) { return c.roles.filter((r) => r.level === 'team' && r.unitId === teamId).reduce((a, r) => Math.min(a, r.rank), 99); }
 function clubPlanCan_(c, teamId) {
@@ -3323,7 +3348,7 @@ function nextClubDate_(teamId, after) {
 const openPlan_ = (teamId) => (S.plans || []).filter((p) => p.teamId === teamId && p.status === 'plan')[0] || null;
 function planRow_(p) {
   return { id: p.id, team_id: p.teamId, date: p.date, topic: p.topic, sermon: p.sermon || '', preacher: p.preacher, scripture: p.scripture, program: JSON.stringify(p.program || []), roles: JSON.stringify(p.roles || []), note: p.note,
-    format: p.format || '', status: p.status, report: p.report ? JSON.stringify(p.report) : '', report_id: p.reportId || '', created: p.created, updated: p.updated, author_id: p.authorId || '', done_at: p.doneAt || '', done_by: p.doneBy || '' };
+    format: p.format || '', special: p.special || '', status: p.status, report: p.report ? JSON.stringify(p.report) : '', report_id: p.reportId || '', created: p.created, updated: p.updated, author_id: p.authorId || '', done_at: p.doneAt || '', done_by: p.doneBy || '' };
 }
 function planInsert_(p) { const row = planRow_(p), k = Object.keys(row); S.run('INSERT INTO club_plans (' + k.join(', ') + ') VALUES (' + k.map(() => '?').join(',') + ')', k.map((x) => row[x])); (S.plans = S.plans || []).push(p); }
 function planUpdate_(p) { const row = planRow_(p), k = Object.keys(row).filter((x) => x !== 'id'); S.run('UPDATE club_plans SET ' + k.map((x) => x + ' = ?').join(', ') + ' WHERE id = ?', k.map((x) => row[x]).concat([p.id])); }
@@ -3396,12 +3421,45 @@ API.clubPage = function (c, d) {
       roles: prev ? (prev.roles || []).map((r) => ({ name: r.name, who: (r.who || []).slice(), text: r.text || '' })) : [] };
   }
   const lc = (S.clubs || []).filter((x) => x.teamId === teamId)[0];
+  const rateOf = (p) => rateSum_(p, c, can);
+  // «Оцінити клуб»: останній проведений клуб за 3 тижні
+  const today = kyivDay(new Date());
+  const toRate = done.filter((p) => p.status === 'done' && p.date >= addDaysKey_(today, -21))[0];
   return {
     team: { id: teamId, name: team.name, dir: team.dir || '' }, can: can, plan: planOut_(plan, people), people: people.map((x) => ({ id: x.id, name: x.name, role: x.role })),
-    archive: done.map((p) => planOut_(p, people)), ideas: (S.ideas || []).map((x) => ({ id: x.id, cat: x.cat, text: x.text, desc: x.descr || '', author: x.author || '', created: x.created })),
+    rate: toRate ? Object.assign({ planId: toRate.id, date: toRate.date, topic: toRate.topic, canRate: teamRank_(c, teamId) < 99 || isSuper_(c),
+      games: (toRate.program || []).map((g, i) => ({ i: i, kind: g.kind, name: g.name })).filter((g) => RATE_KINDS.indexOf(g.kind) >= 0 && g.name) }, rateOf(toRate)) : null,
+    specials: CLUB_SPECIAL,
+    archive: done.map((p) => Object.assign(planOut_(p, people), { rating: rateOf(p) })), ideas: (S.ideas || []).map((x) => ({ id: x.id, cat: x.cat, text: x.text, desc: x.descr || '', author: x.author || '', created: x.created })),
     ideaCats: IDEA_CATS, hints: CLUB_ROLE_HINTS, formats: CLUB_FORMATS,
     myFormats: uniq_((S.plans || []).filter((x) => x.teamId === teamId && x.format && !CLUB_FORMATS[x.format]).map((x) => x.format)).slice(0, 20), lastClub: lc ? { date: lc.date, teens: lc.count, leaders: lc.leaders, none: lc.mode === MODE.none } : null, today: kyivDay(new Date()),
   };
+};
+// підсумок оцінок клубу: середнє за клуб і за кожну гру; коментарі «що покращити» бачать ті, хто планує клуб
+function rateSum_(p, c, can) {
+  const R = (S.rates || []).filter((r) => r.plan_id === p.id);
+  const mine = R.filter((r) => r.tg_id === c.id)[0];
+  const avg = (a) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length * 10) / 10 : 0);
+  const clubs = R.map((r) => Number(r.club) || 0).filter((x) => x > 0);
+  const games = {};
+  R.forEach((r) => Object.keys(r.games || {}).forEach((k) => { const v = Number(r.games[k]) || 0; if (v > 0) (games[k] = games[k] || []).push(v); }));
+  const g = {}; Object.keys(games).forEach((k) => { g[k] = { avg: avg(games[k]), n: games[k].length }; });
+  return { n: R.length, club: avg(clubs), gamesAvg: g, mine: mine ? { club: mine.club || 0, games: mine.games || {}, note: mine.note || '' } : null,
+    notes: can && can.edit ? R.filter((r) => r.note).map((r) => ({ name: r.name || '', note: r.note, club: r.club || 0 })) : [] };
+}
+API.clubRate = function (c, d) {
+  const teamId = str_(d.teamId);
+  if (!(teamRank_(c, teamId) < 99 || isSuper_(c))) deny_('Оцінювати клуб можуть учасники команди.');
+  const p = (S.plans || []).filter((x) => x.id === str_(d.planId) && x.teamId === teamId)[0];
+  if (!p || p.status !== 'done') bad_('Цей клуб ще не проведено.');
+  const sc = (v) => { const x = Math.round(Number(v) || 0); return x >= 1 && x <= 5 ? x : 0; };
+  const games = {};
+  (p.program || []).forEach((g, i) => { if (RATE_KINDS.indexOf(g.kind) >= 0 && d.games && sc(d.games[i])) games[i] = sc(d.games[i]); });
+  const club = sc(d.club), note = clip_(d.note).slice(0, 1000);
+  if (!club && !Object.keys(games).length && !note) bad_('Постав оцінку або напиши, що покращити.');
+  S.run('INSERT INTO club_rates (plan_id, team_id, tg_id, name, club, games, note, at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(plan_id, tg_id) DO UPDATE SET club = excluded.club, games = excluded.games, note = excluded.note, name = excluded.name, at = excluded.at',
+    [p.id, teamId, c.id, c.name, club, JSON.stringify(games), note, nowIso()]);
+  return { ok: true };
 };
 API.clubPlanSave = function (c, d) {
   const teamId = str_(d.teamId);
@@ -3422,7 +3480,7 @@ API.clubPlanSave = function (c, d) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(d.date || '') ? d.date : p.date;
   if (date !== p.date && !can.date) deny_('Дату клубу змінює капітан або адмін команди.');
   Object.assign(p, { date: date, topic: clip_(d.topic || '').slice(0, 200), preacher: clip_(d.preacher || '').slice(0, 100), scripture: clip_(d.scripture || '').slice(0, 120),
-    note: clip_(d.note || '').slice(0, 1000), roles: roles, sermon: clip_(d.sermon).slice(0, 200), format: fmtOf_(d.format),
+    note: clip_(d.note || '').slice(0, 1000), roles: roles, sermon: clip_(d.sermon).slice(0, 200), format: fmtOf_(d.format), special: CLUB_SPECIAL[d.special] ? d.special : '',
     program: (Array.isArray(d.program) ? d.program : []).slice(0, 40).map((g) => ({ kind: PROG_KINDS.indexOf(g && g.kind) >= 0 ? g.kind : 'other', name: clip_(g && g.name).slice(0, 120), desc: clip_(g && g.desc).slice(0, 600) })).filter((g) => g.name), updated: nowIso() });
   if (isNew) planInsert_(p); else planUpdate_(p);
   return { id: p.id, date: p.date };
@@ -3471,37 +3529,46 @@ API.ideaBank = function (c) {
   if (!c.roles.length && !isOffice_(c)) deny_('Банк ідей відкривається після підтвердження ролі.');
   const st = loadStruct_(), by = {};
   const letters = (t) => (String(t || '').match(/\p{L}/gu) || []).length;
-  const add = (cat, text, desc, p) => {
+  // середня оцінка гри: з оцінок клубів, де її проводили
+  const rateOfGame = (p, i) => { const v = (S.rates || []).filter((r) => r.plan_id === p.id).map((r) => Number((r.games || {})[i]) || 0).filter((x) => x > 0); return v; };
+  const add = (cat, text, desc, p, rates) => {
     text = String(text || '').trim(); desc = String(desc || '').trim();
     if (letters(text) < 3) return;
-    if ((cat === 'game' || cat === 'ggame') && letters(desc) < 10) return; // гра без зрозумілого опису — не беремо
     const k = cat + '|' + phon_(bankKey_(text)), team = (st.team[p.teamId] || {}).name || '';
     const x = by[k];
-    if (!x) { by[k] = { cat: cat, text: text, desc: desc, team: team, date: p.date, teams: team ? [team] : [] }; return; }
+    // гра без зрозумілого опису — нову не беремо, але її оцінки додаємо до вже відомої
+    if ((cat === 'game' || cat === 'ggame') && letters(desc) < 10) { if (x) (rates || []).forEach((v) => x.rs.push(v)); else (pend[k] = pend[k] || []).push.apply(pend[k], rates || []); return; }
+    const th = p.special && CLUB_SPECIAL[p.special] ? p.special : '';
+    if (!x) { by[k] = { cat: cat, text: text, desc: desc, team: team, date: p.date, teams: team ? [team] : [], themes: th ? [th] : [], rs: (rates || []).slice() }; return; }
     if (desc.length > x.desc.length) { x.desc = desc; x.team = team; x.date = p.date; }
     if (team && x.teams.indexOf(team) < 0) x.teams.push(team);
+    if (th && x.themes.indexOf(th) < 0) x.themes.push(th);
+    (rates || []).forEach((v) => x.rs.push(v));
   };
+  const pend = {};
   (S.plans || []).filter((p) => p.status === 'done').forEach((p) => {
     // квест чи фільм замість звичайного клубу — назва йде у «Квести» / «Фільми»
     if (p.format === 'quest') add('quest', p.topic, p.note && letters(p.note) >= 10 ? p.note : '', p);
     else if (p.format === 'movie') add('movie', p.topic, '', p);
     else add('topic', p.topic, p.scripture, p);
     if (p.sermon) add('sermon', p.sermon, p.scripture, p);
-    (p.program || []).forEach((g) => { if (g.kind === 'game' || g.kind === 'ggame' || g.kind === 'song') add(g.kind, g.name, g.kind !== 'song' ? g.desc : '', p); if (g.kind === 'talk') add('sermon', g.name, g.desc, p); });
+    (p.program || []).forEach((g, gi) => { if (g.kind === 'game' || g.kind === 'ggame' || g.kind === 'song') add(g.kind, g.name, g.kind !== 'song' ? g.desc : '', p, g.kind !== 'song' ? rateOfGame(p, gi) : null); if (g.kind === 'talk') add('sermon', g.name, g.desc, p); });
   });
+  Object.keys(pend).forEach((k) => { if (by[k]) pend[k].forEach((v) => by[k].rs.push(v)); });
   // добірка Young Life: ігри, квести, фільми — одразу в банку; якщо команда вже проводила таку гру, обʼєднуємо
   (S.bankSeed || []).forEach((r, i) => {
     const cat = r.cat || 'game', text = String(r.text || '').trim(), desc = String(r.descr || '').trim();
     if (!text) return;
     const k = cat + '|' + phon_(bankKey_(text)), x = by[k];
     if (x) { x.pick = true; if (desc.length > x.desc.length) x.desc = desc; return; }
-    by[k] = { cat: cat, text: text, desc: desc, team: '', date: '', teams: [], pick: true, order: i };
+    by[k] = { cat: cat, text: text, desc: desc, team: '', date: '', teams: [], pick: true, order: i, themes: [], rs: (pend[k] || []).slice() };
   });
   // прибране власником застосунку не показуємо
   const hid = {};
   bankHidden_().forEach((k) => { hid[k] = true; });
   const items = Object.keys(by).filter((k) => !hid[k]).map((k) => Object.assign(by[k], { key: k })).sort((a, b) => b.teams.length - a.teams.length || (a.order != null && b.order != null ? a.order - b.order : 0) || (a.date < b.date ? 1 : -1));
-  return { cats: BANK_CATS, items: items, canDel: isSuper_(c) && !c.actor };
+  items.forEach((x) => { const rs = x.rs || []; x.rating = rs.length ? Math.round(rs.reduce((a, b) => a + b, 0) / rs.length * 10) / 10 : 0; x.rated = rs.length; delete x.rs; x.themes = x.themes || []; });
+  return { cats: BANK_CATS, items: items, canDel: isSuper_(c) && !c.actor, specials: CLUB_SPECIAL };
 };
 function bankHidden_() { try { return JSON.parse(S.setting('BANK_HIDE') || '[]'); } catch (e) { return []; } }
 // лише власник: прибрати вибрані ідеї з банку
