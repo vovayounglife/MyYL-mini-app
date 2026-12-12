@@ -30,13 +30,13 @@ CREATE TABLE IF NOT EXISTS rsvp (event_id TEXT NOT NULL, tg_id TEXT NOT NULL, na
 CREATE TABLE IF NOT EXISTS reports (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE, created TEXT, date TEXT, week TEXT, type TEXT, mode TEXT,
   team_id TEXT, area_id TEXT, region_id TEXT, count REAL DEFAULT 0, new_t REAL DEFAULT 0, leaders REAL DEFAULT 0, hours REAL DEFAULT 0,
-  topic TEXT, note TEXT, attendees TEXT, author_id TEXT, author TEXT, pid TEXT, parents REAL DEFAULT 0, prev_team TEXT
+  topic TEXT, note TEXT, attendees TEXT, author_id TEXT, author TEXT, pid TEXT, parents REAL DEFAULT 0, prev_team TEXT, via TEXT
 );
 CREATE INDEX IF NOT EXISTS reports_week ON reports (week);
 
 CREATE TABLE IF NOT EXISTS known (
   id TEXT PRIMARY KEY, team_id TEXT NOT NULL, name TEXT, phone TEXT, ig TEXT, bday TEXT, school TEXT, grade TEXT, leader TEXT, note TEXT,
-  added TEXT, active INTEGER NOT NULL DEFAULT 1, updated TEXT, stage TEXT, author_id TEXT, prev_team TEXT
+  added TEXT, active INTEGER NOT NULL DEFAULT 1, updated TEXT, stage TEXT, author_id TEXT, prev_team TEXT, via TEXT
 );
 CREATE INDEX IF NOT EXISTS known_team ON known (team_id);
 CREATE INDEX IF NOT EXISTS known_updated ON known (updated);
@@ -129,3 +129,9 @@ CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, ver INTEGER, data TEXT);
 
 CREATE TABLE IF NOT EXISTS club_rates (plan_id TEXT NOT NULL, team_id TEXT, tg_id TEXT NOT NULL, name TEXT, club INTEGER, games TEXT, note TEXT, at TEXT, PRIMARY KEY (plan_id, tg_id));
 CREATE INDEX IF NOT EXISTS club_rates_team ON club_rates (team_id);
+
+CREATE TABLE IF NOT EXISTS mcp_keys (hash TEXT PRIMARY KEY, tg_id TEXT NOT NULL, created TEXT, last_used TEXT, calls INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS mcp_keys_tg ON mcp_keys (tg_id);
+CREATE TABLE IF NOT EXISTS report_q (id TEXT PRIMARY KEY, report_id TEXT, from_id TEXT, from_name TEXT, to_id TEXT, text TEXT, at TEXT, answer TEXT, answered_at TEXT);
+CREATE INDEX IF NOT EXISTS report_q_to ON report_q (to_id);
+CREATE INDEX IF NOT EXISTS report_q_rep ON report_q (report_id);

@@ -1454,6 +1454,60 @@ ok(evr.length === 2, 'нагадування про подію двом учас
   ok(!r.data.some((x) => x.id === m.id), 'мої внесені: видалив');
 }
 
+// ── питання до запису у звіті ──
+{
+  await api(LEAD, 'saveReport', { type: 'kr', mode: 'event', date: T.kyivDay(new Date()), hours: 24 });
+  const st = await api(VOVA, 'stats', { units: ['nat'], cat: 'kr' });
+  const rec = (st.data.recent || []).find((x) => x.type === 'kr' && x.hours === 24);
+  ok(rec && rec.canAsk && rec.id, 'питання: вища роль може спитати про 24 год КР ' + JSON.stringify((st.data.recent || []).slice(0, 3)) + JSON.stringify(st.error || ''));
+    sent.length = 0;
+  let r = await api(VOVA, 'reportAsk', { id: rec.id, text: 'Чи точно 24 години?' });
+  ok(r.ok && sent.some((m) => /питання щодо твого запису/.test(m.text) && /24 год/.test(m.text)), 'питання: надіслано автору в бот');
+  r = await api(SUG, 'reportAsk', { id: rec.id, text: 'А правда?' });
+  ok(!r.ok, 'питання: нижча роль не питає');
+  r = await api(LEAD, 'myReports', {});
+  const g = r.data.find((x) => x.id === rec.id || (x.questions || []).length);
+  ok(g && g.questions.length === 1 && g.questions[0].text === 'Чи точно 24 години?', 'питання: автор бачить питання біля запису');
+  sent.length = 0;
+  r = await api(LEAD, 'reportAnswer', { id: g.questions[0].id, text: 'Так, це був табір' });
+  ok(r.ok && sent.some((m) => /відповідає на твоє питання/.test(m.text)), 'питання: відповідь полетіла тому, хто питав');
+  const gone = (await api(LEAD, 'myReports', {})).data.find((x) => x.type === 'kr' && x.hours === 24);
+  if (gone) await api(LEAD, 'reportDelete', { id: gone.id });
+}
+
+// ── MCP: підключити свій ШІ ──
+{
+  let r = await api(LEAD, 'mcpKey', { op: 'new' });
+  const key = r.data && r.data.key;
+  ok(r.ok && /^yl_/.test(key), 'MCP: ключ створено');
+  const rpc = async (k, method, params, id) => (await req('/mcp/' + k, { jsonrpc: '2.0', id: id == null ? 1 : id, method: method, params: params || {} })).json();
+  let x = await rpc(key, 'initialize', { protocolVersion: '2025-06-18' });
+  ok(x.result && x.result.serverInfo.name === 'MyYL', 'MCP: initialize');
+  x = await rpc(key, 'tools/list');
+  ok(x.result && x.result.tools.some((t) => t.name === 'add_report') && x.result.tools.length >= 10, 'MCP: список інструментів');
+  x = await rpc(key, 'tools/call', { name: 'my_info', arguments: {} });
+  ok(x.result && /Користувач:/.test(x.result.content[0].text), 'MCP: my_info');
+  x = await rpc(key, 'tools/call', { name: 'add_report', arguments: { type: 'mg', teens: 4, new_teens: 1, topic: 'Через ШІ' } });
+  ok(x.result && !x.result.isError && /Внесено/.test(x.result.content[0].text), 'MCP: внесено малу групу ' + JSON.stringify(x.result && x.result.content));
+  r = await api(LEAD, 'myReports', {});
+  ok(r.data.some((y) => y.topic === 'Через ШІ'), 'MCP: звіт видно в застосунку');
+  x = await rpc(key, 'tools/call', { name: 'add_report', arguments: { type: 'mg' } });
+  ok(x.result && x.result.isError, 'MCP: без кількості — перепитує');
+  x = await rpc(key, 'tools/call', { name: 'add_known', arguments: { names: ['Тест Шіенко'], stage: 'friends' } });
+  ok(x.result && !x.result.isError, 'MCP: додано знаного ' + JSON.stringify(x.result && x.result.content));
+  x = await rpc(key, 'tools/call', { name: 'my_known', arguments: {} });
+  ok(/Тест Шіенко — Дружимо/.test(x.result.content[0].text), 'MCP: знаний у моєму списку');
+  const del = (await api(LEAD, 'knownList', { mine: true })).data.find((y) => y.name === 'Тест Шіенко');
+  if (del) await api(LEAD, 'knownMany', { ids: [del.id], op: 'archive' });
+  const gone = (await api(LEAD, 'myReports', {})).data.find((y) => y.topic === 'Через ШІ');
+  if (gone) await api(LEAD, 'reportDelete', { id: gone.id });
+  r = await api(LEAD, 'mcpKey', { op: 'revoke' });
+  x = await rpc(key, 'tools/list');
+  ok(x.error && /недійсний/.test(x.error.message), 'MCP: відкликаний ключ не працює');
+  x = await rpc('yl_bad', 'tools/list');
+  ok(x.error, 'MCP: чужий ключ не працює');
+}
+
 // ── картка команди ──
 {
   let r = await api(CAP, 'teamCardSave', { teamId: capTeam.id, founded: '2019', phase: 'growing', info: { day: 'Пʼятниця', time: '18:00', place: 'Школа №5', note: 'Перша команда в місті' } });

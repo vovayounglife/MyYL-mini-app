@@ -104,6 +104,7 @@ export default {
       if (url.pathname === '/tg' && req.method === 'POST') return await handleTelegram(req, env, ctx);
       if (url.pathname === '/upload' && req.method === 'POST') return await handleUpload(req, env, ctx);
       if (url.pathname === '/usage' && req.method === 'POST') return await handleUsage(req, env, ctx);
+      if (url.pathname.indexOf('/mcp/') === 0) return await handleMcp(req, env, ctx, url.pathname.slice(5));
       if (url.pathname.indexOf('/f/') === 0 && req.method === 'GET') return await handleFile(req, env, url);
       if (url.pathname.indexOf('/p/') === 0 && req.method === 'GET') return await handlePhoto(env, url);
       if (url.pathname.startsWith('/auth/') && req.method === 'POST') return await handleAuth(req, env, url);
@@ -159,7 +160,7 @@ const NEEDS = {
   clubPage: { log: 'week', clubs: true, plans: 'team', ideas: true, rates: 'team' }, clubRate: { plans: 'team', rates: 'team' }, clubPlanSave: { clubs: true, plans: 'team' }, clubPlanDone: { log: 'week', ck: true, clubs: true, plans: 'team' },
   clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true, rates: 'all' }, ideaBankDel: {}, trashList: { trash: true }, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
   saveReport: { log: 'week', ck: true }, knownList: { known: true }, knownSave: { known: true }, knownArchive: { known: true }, knownBulk: { known: true }, knownStage: { known: true }, knownMany: { known: true },
-  teamMembers: {}, myReports: { myReps: true }, reportEdit: { myReps: true, log: 'week', ck: true }, reportDelete: { myReps: true, log: 'week', ck: true }, teamCard: { clubs: true }, teamCardSave: {}, financeGet: { finance: true }, financeSave: { finance: true },
+  mcpKey: { mcp: true }, mcpInfo: {}, reportAsk: { askRow: true }, reportAnswer: { myQs: true }, teamMembers: {}, myReports: { myReps: true, myQs: true }, reportEdit: { myReps: true, log: 'week', ck: true }, reportDelete: { myReps: true, log: 'week', ck: true }, teamCard: { clubs: true }, teamCardSave: {}, financeGet: { finance: true }, financeSave: { finance: true },
   finTx: { finance: true, ftx: true }, finTxAdd: { finance: true, ftx: true }, finTxDelete: { finance: true, ftx: true },
   events: { events: true }, eventSave: { events: true }, eventDelete: { events: true }, rsvp: { events: true },
   structureTree: {}, roleTitle: {}, areaSave: {}, teamSave: {}, teamDelete: { usage: true }, stats: { log: 'stats', clubs: true }, clubEdit: { clubs: true }, clubDelete: { clubs: true }, dupes: {}, dupMerge: {}, dupSkip: {}, clubPick: {}, bugSend: {}, bugs: { bugs: true }, bugDone: { bugs: true }, nudge: { log: 'week' },
@@ -250,6 +251,12 @@ async function runAs_(S, tgUser, action, d, viewAs, actAs) {
     if (need.res) await S.loadRes();
     if (need.tp) await S.loadTP();
     if (need.ck) await S.loadCheckins(String(tgUser.id));
+    if (need.askRow) S.askRow = await S.db.prepare('SELECT * FROM reports WHERE id = ?').bind(str_(d.id)).first();
+    if (need.myQs) S.myQs = ((await S.db.prepare('SELECT * FROM report_q WHERE to_id = ? ORDER BY at DESC LIMIT 100').bind(String(tgUser.id)).all()).results) || [];
+    if (need.mcp) {
+      S.mcpMine = await S.db.prepare('SELECT created, last_used, calls FROM mcp_keys WHERE tg_id = ?').bind(String(tgUser.id)).first();
+      if (d.op === 'new') { S.mcpGen = 'yl_' + uid_() + uid_(); S.mcpGenHash = await sha256hex_('mcp|' + S.mcpGen); }
+    }
     if (need.mine) await S.loadMine(String(tgUser.id));
     if (need.usage) await S.loadTeamUsage(str_(d.id));
     if (need.ws) await S.loadWs(str_(d.ws) || WS_DEFAULT);
@@ -1430,7 +1437,7 @@ API.saveReport = function (c, d) {
     id: uid_(), pid: pid, created: nowIso(), date: date, week: week, type: type, mode: MODE[mode], team_id: teamId, area_id: areaId, region_id: regionId,
     count: none || type === 'kr' ? 0 : n(d.teens), new_t: none || type === 'kr' ? 0 : n(d.newT), leaders: none || type === 'kr' ? 0 : n(d.leaders), parents: none || type !== 'club' ? 0 : n(d.parents),
     hours: none || type !== 'kr' ? 0 : n(d.hours), topic: type === 'mg' ? clip_(d.topic) : '', note: clip_(d.note),
-    attendees: (d.attendees || []).map(String).join(','), author_id: c.id, author: c.name,
+    attendees: (d.attendees || []).map(String).join(','), author_id: c.id, author: c.name, via: S.via || '',
   };
   const keys = Object.keys(row);
   S.run('INSERT INTO reports (' + keys.join(', ') + ') VALUES (' + keys.map(() => '?').join(',') + ')', keys.map((k) => row[k]));
@@ -1453,7 +1460,12 @@ function myRepGroups_(c) {
       canEdit: r.type !== 'club' || canClubFix_(c, r.team_id) };
   });
 }
-API.myReports = function (c) { return myRepGroups_(c).slice(0, 10); };
+API.myReports = function (c) {
+  const L = myRepGroups_(c).slice(0, 10), qs = S.myQs || [];
+  // питання до моїх записів (від вищих ролей)
+  L.forEach((g) => { const ids = (S.myReps || []).filter((x) => (x.pid || x.id) === g.key).map((x) => x.id); g.questions = qs.filter((q) => ids.indexOf(q.report_id) >= 0).map((q) => ({ id: q.id, from: q.from_name, text: q.text, at: q.at, answer: q.answer || '' })); });
+  return L;
+};
 function myRepFind_(c, id) {
   const r = (S.myReps || []).filter((x) => x.id === str_(id))[0];
   if (!r) bad_('Запис не знайдено — можна виправляти лише свої останні записи.');
@@ -1485,6 +1497,37 @@ API.reportDelete = function (c, d) {
   const ids = F.rows.map((x) => x.id);
   S.log = (S.log || []).filter((x) => ids.indexOf(x.id) < 0);
   return { week: weekStatus_(c), myWeek: myWeek_(c) };
+};
+
+// ── «Поставити питання» до запису: лише вища роль у межах своєї відповідальності ──
+function canAsk_(c, r) {
+  if (!r || !r.authorId || r.authorId === c.id) return false;
+  if (isSuper_(c) && !c.actor) return true;
+  const unit = r.teamId ? { level: 'team', unitId: r.teamId } : r.areaId ? { level: 'area', unitId: r.areaId } : { level: 'region', unitId: r.regionId || '' };
+  const theirs = loadRoles_().filter((x) => x.tgId === r.authorId && x.status === ST.ACTIVE);
+  const theirRank = theirs.reduce((a, x) => Math.min(a, x.rank), 99);
+  return c.roles.some((m) => m.key !== 'SUPER' && m.rank < theirRank && covers_(m, unit.level, unit.unitId));
+}
+const repLine_ = (r) => (TYPE_LABEL[r.type] || r.type) + ' · ' + fmtDue_(r.date) + ' · ' + (r.mode === MODE.none ? 'не було' : r.type === 'kr' ? (r.hours || 0) + ' год' : (r.count || 0) + ' підл.' + (r.newT ? ', нових ' + r.newT : '') + (r.leaders ? ', лідерів ' + r.leaders : ''));
+API.reportAsk = function (c, d) {
+  const r = S.askRow ? logFromRow(S.askRow) : null;
+  if (!r) bad_('Запис не знайдено.');
+  if (!canAsk_(c, r)) deny_('Питання до запису можуть ставити вищі ролі — у межах своєї відповідальності.');
+  const text = clip_(d.text).slice(0, 1000);
+  if (text.length < 3) bad_('Напиши питання.');
+  const q = { id: uid_(), report_id: r.id, from_id: c.id, from_name: c.name, to_id: r.authorId, text: text, at: nowIso() };
+  S.run('INSERT INTO report_q (id, report_id, from_id, from_name, to_id, text, at, answer, answered_at) VALUES (?,?,?,?,?,?,?,?,?)', [q.id, q.report_id, q.from_id, q.from_name, q.to_id, q.text, q.at, '', '']);
+  sendApp_(r.authorId, '❓ <b>' + esc_(c.name) + '</b> має питання щодо твого запису:\n<i>' + esc_(repLine_(r)) + '</i>\n\n«' + esc_(text) + '»\n\nПеревір, будь ласка: якщо треба — виправ запис або дай відповідь у застосунку (Внести → Мої останні внесені).', 'Відкрити запис', 'add');
+  return { ok: true };
+};
+API.reportAnswer = function (c, d) {
+  const q = (S.myQs || []).filter((x) => x.id === str_(d.id))[0];
+  if (!q) bad_('Питання не знайдено.');
+  const text = clip_(d.text).slice(0, 1000);
+  if (text.length < 1) bad_('Напиши відповідь.');
+  S.run('UPDATE report_q SET answer = ?, answered_at = ? WHERE id = ?', [text, nowIso(), q.id]);
+  sendApp_(q.from_id, '💬 <b>' + esc_(c.name) + '</b> відповідає на твоє питання «' + esc_(String(q.text).slice(0, 200)) + '»:\n\n' + esc_(text), 'Відкрити MyYL', 'stats');
+  return { ok: true };
 };
 
 // ── мій тиждень: відмітки члена команди (клуб, МГ, КР) ──
@@ -1769,8 +1812,8 @@ API.knownBulk = function (c, d) {
   if (names.length > 300) bad_('За раз — до 300 імен.');
   const now = nowIso(), day = kyivDay(new Date());
   const rows = names.map((n) => ({ id: uid_(), n: n }));
-  S.run("INSERT INTO known (id, team_id, name, added, active, updated, stage, author_id, phone, ig, bday, school, grade, leader, note) SELECT json_extract(value, '$.id'), ?, json_extract(value, '$.n'), ?, 1, ?, ?, ?, '', '', '', '', '', '', '' FROM json_each(?)",
-    [teamId, day, now, stage, c.id, JSON.stringify(rows)]);
+  S.run("INSERT INTO known (id, team_id, name, added, active, updated, stage, author_id, phone, ig, bday, school, grade, leader, note, via) SELECT json_extract(value, '$.id'), ?, json_extract(value, '$.n'), ?, 1, ?, ?, ?, '', '', '', '', '', ?, '', ? FROM json_each(?)",
+    [teamId, day, now, stage, c.id, clip_(d.leader || '').slice(0, 80), S.via || '', JSON.stringify(rows)]);
   if (teamId) refreshKnownCount_(teamId);
   return { added: names.length };
 };
@@ -2979,6 +3022,208 @@ API.resDelete = function (c, d) {
   return { ok: true };
 };
 
+// ───────────────────────── «ПІДКЛЮЧИТИ СВІЙ ШІ» (MCP) ─────────────────────────
+// Кожен отримує особисте посилання https://…/mcp/<ключ>. ШІ (Claude, ChatGPT…) працює з правами цієї людини,
+// як у застосунку; внесене позначається via = 'ai'. Ключ зберігаємо лише як хеш; новий ключ замінює старий.
+API.mcpKey = function (c, d) {
+  if (!c.roles.length) deny_('Підключити ШІ можна після підтвердження ролі.');
+  if (c.actor) deny_('У режимі «Переглянути як» ключ не створюється.');
+  if (d.op === 'new') {
+    S.run('DELETE FROM mcp_keys WHERE tg_id = ?', [c.id]);
+    S.run('INSERT INTO mcp_keys (hash, tg_id, created, last_used, calls) VALUES (?,?,?,?,0)', [S.mcpGenHash, c.id, nowIso(), '']);
+    return { key: S.mcpGen, created: nowIso() };
+  }
+  if (d.op === 'revoke') { S.run('DELETE FROM mcp_keys WHERE tg_id = ?', [c.id]); return { revoked: true }; }
+  return { has: !!S.mcpMine, created: S.mcpMine ? S.mcpMine.created : '', lastUsed: S.mcpMine ? S.mcpMine.last_used : '', calls: S.mcpMine ? S.mcpMine.calls || 0 : 0 };
+};
+// коротко про людину для ШІ: ролі, команди, що можна вносити
+API.mcpInfo = function (c) {
+  const st = loadStruct_(), nm = (id) => (st.team[id] || {}).name || '';
+  const t = (ids) => (ids || []).map((id) => ({ id: id, name: nm(id) })).filter((x) => x.name);
+  return { name: c.name, roles: c.roles.filter((r) => r.key !== 'SUPER').map((r) => r.label + (r.level === 'nat' ? '' : ' · ' + unitName_(r.level, r.unitId))),
+    report: { club: t(myClubTeams_(c)), mg: t(ownTeams_(c, 'rep.mg')), kr: t(ownTeams_(c, 'rep.kr')) }, knownTeams: t(reportTeams_(c, 'see.known')),
+    teams: t(uniq_(c.roles.filter((r) => r.level === 'team').map((r) => r.unitId))), week: weekStatus_(c), myWeek: myWeek_(c), stages: STAGES };
+};
+
+const MCP_TOOLS = [
+  { name: 'my_info', title: 'Хто я в MyYL', ro: true, description: 'Імʼя, ролі, команди користувача MyYL і що він може вносити; стан цього тижня (що вже внесено). Викликай першим, щоб дізнатись назви команд.', props: {} },
+  { name: 'add_report', title: 'Внести звіт', description: 'Внести звіт у MyYL: club — клуб (для команди), mg — мала група, kr — контактна робота (години з підлітками). Якщо цього тижня не було — none: true. Дата — РРРР-ММ-ДД (за замовчуванням сьогодні).',
+    props: { type: { type: 'string', enum: ['club', 'mg', 'kr'], description: 'club / mg / kr' }, team: { type: 'string', description: 'Назва команди (для клубу обовʼязково, якщо їх кілька)' },
+      date: { type: 'string', description: 'РРРР-ММ-ДД' }, teens: { type: 'number', description: 'Скільки підлітків' }, new_teens: { type: 'number', description: 'З них нових' },
+      leaders: { type: 'number', description: 'Скільки лідерів' }, parents: { type: 'number', description: 'Батьків (Capernaum)' }, hours: { type: 'number', description: 'Години контактної роботи' },
+      topic: { type: 'string', description: 'Тема малої групи' }, note: { type: 'string', description: 'Нотатка' }, week_total: { type: 'boolean', description: 'Підсумок тижня замість окремої події (МГ/КР)' },
+      none: { type: 'boolean', description: 'Цього тижня не було' } }, req: ['type'] },
+  { name: 'my_reports', title: 'Мої останні звіти', ro: true, description: 'Останні звіти, які користувач вніс (з id для виправлення).', props: {} },
+  { name: 'edit_report', title: 'Виправити звіт', description: 'Виправити свій нещодавній звіт за id з my_reports. Передай лише те, що змінюється.',
+    props: { id: { type: 'string' }, date: { type: 'string' }, teens: { type: 'number' }, new_teens: { type: 'number' }, leaders: { type: 'number' }, parents: { type: 'number' }, hours: { type: 'number' }, topic: { type: 'string' }, note: { type: 'string' } }, req: ['id'] },
+  { name: 'add_known', title: 'Додати знаних', description: 'Додати підлітків у «Знані по імені» (імʼя й прізвище, кілька — масивом). Етап: meet — хочу познайомитись, friends — дружимо, grow — допомагаю зростати у вірі, own — йдуть самі.',
+    props: { names: { type: 'array', items: { type: 'string' } }, team: { type: 'string', description: 'Назва команди (якщо їх кілька)' }, stage: { type: 'string', enum: ['meet', 'friends', 'grow', 'own'] }, leader: { type: 'string', description: 'Хто з лідерів веде (необовʼязково)' } }, req: ['names'] },
+  { name: 'my_known', title: 'Мої знані', ro: true, description: 'Список «Мій список» знаних: імʼя, етап, команда.', props: {} },
+  { name: 'move_known', title: 'Змінити етап знаних', description: 'Перенести знаних (за іменами з my_known) на інший етап.',
+    props: { names: { type: 'array', items: { type: 'string' } }, stage: { type: 'string', enum: ['meet', 'friends', 'grow', 'own'] } }, req: ['names', 'stage'] },
+  { name: 'club_plan', title: 'План клубу', ro: true, description: 'План найближчого клубу команди: дата, тема, програма, ролі й хто відповідальний, оцінки останнього клубу.', props: { team: { type: 'string' } } },
+  { name: 'add_club_idea', title: 'Ідея в кошик клубу', description: 'Додати ідею в кошик ідей клубу команди. cat: game — гра (додай опис правил у desc), song — пісня, topic — тема, other — інше.',
+    props: { team: { type: 'string' }, cat: { type: 'string', enum: ['game', 'song', 'topic', 'other'] }, text: { type: 'string' }, desc: { type: 'string' } }, req: ['text'] },
+  { name: 'my_tasks', title: 'Мої задачі', ro: true, description: 'Задачі, доручені користувачу (з id) і його статус.', props: {} },
+  { name: 'task_status', title: 'Відмітити задачу', description: 'Змінити статус своєї задачі: todo — не почато, doing — в процесі, done — виконано; можна додати нотатку.',
+    props: { id: { type: 'string' }, status: { type: 'string', enum: ['todo', 'doing', 'done'] }, note: { type: 'string' } }, req: ['id', 'status'] },
+];
+const MCP_STAGE = { meet: 'Хочу познайомитись', friends: 'Дружимо', grow: 'Допомагаю зростати в вірі', own: 'Йдуть самі' };
+const MCP_TYPE = { club: 'Клуб', mg: 'Мала група', kr: 'Контактна робота' };
+
+async function handleMcp(req, env, ctx, keyRaw) {
+  const key = decodeURIComponent(String(keyRaw || '').split('/')[0]);
+  if (req.method === 'GET' || req.method === 'DELETE') return new Response('MyYL MCP: use POST', { status: 405, headers: { Allow: 'POST' } });
+  if (req.method !== 'POST') return new Response('', { status: 405 });
+  // ключ
+  const db = env.DB;
+  const hash = await sha256hex_('mcp|' + key);
+  const row = /^yl_[\w-]{10,}$/.test(key) ? await db.prepare('SELECT * FROM mcp_keys WHERE hash = ?').bind(hash).first() : null;
+  let msg;
+  try { msg = await req.json(); } catch (e) { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
+  const one = async (m) => {
+    if (!m || m.jsonrpc !== '2.0' || !m.method) return m && m.id != null ? { jsonrpc: '2.0', id: m.id, error: { code: -32600, message: 'Invalid request' } } : null;
+    if (m.id == null) return null; // сповіщення
+    const ok = (result) => ({ jsonrpc: '2.0', id: m.id, result: result });
+    if (m.method === 'initialize') {
+      return ok({ protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'MyYL', title: 'MyYL — Young Life Україна', version: '1.0.0' },
+        instructions: 'MyYL — застосунок Young Life Україна для звітів служіння. Відповідай українською. Перед внесенням виклич my_info, щоб знати команди. Перепитай, якщо не ясно, яка команда чи дата. Не вигадуй цифр — питай.' });
+    }
+    if (m.method === 'ping') return ok({});
+    if (!row) return { jsonrpc: '2.0', id: m.id, error: { code: -32001, message: 'Ключ MyYL недійсний або відкликаний. Створи нове посилання в застосунку: Ще → Підключити свій ШІ.' } };
+    if (m.method === 'tools/list') {
+      return ok({ tools: MCP_TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description,
+        inputSchema: { type: 'object', properties: t.props, required: t.req || [], additionalProperties: false },
+        annotations: { title: t.title, readOnlyHint: !!t.ro, destructiveHint: false, idempotentHint: !!t.ro, openWorldHint: false } })) });
+    }
+    if (m.method === 'tools/call') {
+      const name = m.params && m.params.name, args = (m.params && m.params.arguments) || {};
+      try {
+        const text = await mcpCall_(env, ctx, String(row.tg_id), name, args);
+        return ok({ content: [{ type: 'text', text: text }] });
+      } catch (err) {
+        if (!(err instanceof ApiError)) console.error(err && err.stack || err);
+        return ok({ content: [{ type: 'text', text: '⚠️ ' + (err instanceof ApiError ? err.message : 'Сталася помилка. Спробуй ще раз.') }], isError: true });
+      }
+    }
+    if (m.method === 'resources/list') return ok({ resources: [] });
+    if (m.method === 'prompts/list') return ok({ prompts: [] });
+    return { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } };
+  };
+  const out = Array.isArray(msg) ? (await Promise.all(msg.map(one))).filter(Boolean) : await one(msg);
+  if (row && ctx && ctx.waitUntil) ctx.waitUntil(db.prepare('UPDATE mcp_keys SET last_used = ?, calls = COALESCE(calls, 0) + 1 WHERE hash = ?').bind(nowIso(), hash).run().catch(() => null));
+  if (!out || (Array.isArray(out) && !out.length)) return new Response(null, { status: 202 });
+  return json(out);
+}
+
+// одна дія від імені людини: той самий шлях, що й у застосунку (права, перевірки, запис)
+async function mcpRun_(env, ctx, tgId, action, d) {
+  const S1 = new Store(env, ctx);
+  S1.via = 'ai';
+  try { return await runAs_(S1, { id: tgId, first_name: '' }, action, d || {}); } catch (e) { S1.abort(); throw e; }
+}
+async function mcpCall_(env, ctx, tgId, name, a) {
+  const info = await mcpRun_(env, ctx, tgId, 'mcpInfo', {});
+  const pickTeam = (list, want, what) => {
+    if (!list.length) throw new ApiError('mcp', 'У тебе немає команди, куди можна внести ' + what + '.');
+    if (!want) { if (list.length === 1) return list[0]; throw new ApiError('mcp', 'Уточни команду: ' + list.map((t) => t.name).join(', ') + '.'); }
+    const w = String(want).toLowerCase().trim();
+    const hit = list.filter((t) => t.name.toLowerCase() === w).concat(list.filter((t) => t.name.toLowerCase().indexOf(w) >= 0 || w.indexOf(t.name.toLowerCase()) >= 0));
+    if (!hit.length) throw new ApiError('mcp', 'Команду «' + want + '» не знайдено. Доступні: ' + list.map((t) => t.name).join(', ') + '.');
+    return hit[0];
+  };
+  const num = (v) => (v == null || v === '' ? undefined : Number(v));
+  if (name === 'my_info') {
+    const w = info.myWeek;
+    return ['Користувач: ' + info.name, 'Ролі: ' + (info.roles.join('; ') || '—'), 'Команди: ' + (info.teams.map((t) => t.name).join(', ') || '—'),
+      'Може вносити: клуб — ' + (info.report.club.map((t) => t.name).join(', ') || 'ні') + '; мала група — ' + (info.report.mg.length ? 'так' : 'ні') + '; контактна робота — ' + (info.report.kr.length ? 'так' : 'ні'),
+      w ? 'Цей тиждень (' + w.label + '): ' + w.items.map((x) => x.label + ': ' + (x.on ? (x.n ? x.n + ' внес.' : 'так') : 'ще ні') + (x.hours ? ', ' + x.hours + ' год' : '')).join('; ') : '',
+      'Етапи знаних: ' + info.stages.map((s) => s[0] + ' — ' + s[1]).join('; ')].filter(Boolean).join('\n');
+  }
+  if (name === 'add_report') {
+    const type = a.type;
+    if (!MCP_TYPE[type]) throw new ApiError('mcp', 'Тип звіту: club, mg або kr.');
+    let teamId = '';
+    if (type === 'club') teamId = pickTeam(info.report.club, a.team, 'клуб').id;
+    else if (!info.report[type].length) throw new ApiError('mcp', type === 'mg' ? 'Малу групу вносить лідер (або вища роль).' : 'Контактну роботу вносить лідер (або вища роль).');
+    else teamId = info.report[type][0].id;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(a.date || '') ? a.date : kyivDay(new Date());
+    if (date > kyivDay(new Date())) throw new ApiError('mcp', 'Дата ще не настала — звіт вносять у день події або пізніше.');
+    if (!a.none) {
+      if (type === 'kr' && !(Number(a.hours) > 0)) throw new ApiError('mcp', 'Скільки годин контактної роботи?');
+      if (type !== 'kr' && !(Number(a.teens) > 0)) throw new ApiError('mcp', 'Скільки було підлітків?');
+    }
+    await mcpRun_(env, ctx, tgId, 'saveReport', { type: type, teamId: teamId, mode: a.none ? 'none' : a.week_total && type !== 'club' ? 'week' : 'event', date: date,
+      teens: num(a.teens), newT: num(a.new_teens), leaders: num(a.leaders) != null ? num(a.leaders) : type === 'mg' ? 1 : 0, parents: num(a.parents), hours: num(a.hours), topic: a.topic || '', note: a.note || '' });
+    return '✅ Внесено: ' + MCP_TYPE[type] + (type === 'club' ? ' · ' + pickTeam(info.report.club, a.team, 'клуб').name : '') + ' · ' + date + ' · ' +
+      (a.none ? 'не було' : type === 'kr' ? a.hours + ' год' : a.teens + ' підл.' + (a.new_teens ? ', нових ' + a.new_teens : '') + (a.topic ? ', тема «' + a.topic + '»' : '')) + '. Виправити можна в застосунку: Внести → Мої останні внесені.';
+  }
+  if (name === 'my_reports') {
+    const L = await mcpRun_(env, ctx, tgId, 'myReports', {});
+    if (!L.length) return 'Ще немає внесених звітів.';
+    return L.map((r) => r.id + ' · ' + (MCP_TYPE[r.type] || r.type) + ' · ' + r.date + ' · ' + (r.none ? 'не було' : r.type === 'kr' ? r.hours + ' год' : r.teens + ' підл., нових ' + r.newT + ', лідерів ' + r.leaders) + (r.topic ? ' · ' + r.topic : '') + (r.teams.length && r.type === 'club' ? ' · ' + r.teams[0] : '')).join('\n');
+  }
+  if (name === 'edit_report') {
+    const L = await mcpRun_(env, ctx, tgId, 'myReports', {});
+    const r = L.filter((x) => x.id === String(a.id || ''))[0];
+    if (!r) throw new ApiError('mcp', 'Звіт не знайдено серед твоїх останніх (див. my_reports).');
+    const v = (k, ak) => (a[ak || k] != null ? a[ak || k] : r[k]);
+    await mcpRun_(env, ctx, tgId, 'reportEdit', { id: r.id, mode: r.mode === 'none' && (a.teens || a.hours) ? 'event' : r.mode, date: v('date'), teens: v('teens'), newT: v('newT', 'new_teens'), leaders: v('leaders'), parents: v('parents'), hours: v('hours'), topic: v('topic'), note: v('note'), attendees: r.attendees });
+    return '✅ Звіт виправлено.';
+  }
+  if (name === 'add_known') {
+    const names = (Array.isArray(a.names) ? a.names : String(a.names || '').split(/[\n,;]+/)).map((x) => String(x).trim()).filter((x) => x.length > 1);
+    if (!names.length) throw new ApiError('mcp', 'Кого додати? Напиши імена.');
+    const t = info.knownTeams.length ? pickTeam(info.knownTeams, a.team, 'знаних') : { id: '', name: '' };
+    const r = await mcpRun_(env, ctx, tgId, 'knownBulk', { teamId: t.id, names: names.join('\n'), stage: MCP_STAGE[a.stage] ? a.stage : 'meet', leader: a.leader || '' });
+    const n = (r && (r.added != null ? r.added : r.n)) != null ? (r.added != null ? r.added : r.n) : names.length;
+    return '✅ Додано у знані' + (t.name ? ' (' + t.name + ')' : '') + ': ' + n + (n < names.length ? ' (решта вже були в списку)' : '') + '. Етап: ' + (MCP_STAGE[a.stage] || MCP_STAGE.meet) + '.';
+  }
+  if (name === 'my_known') {
+    const L = await mcpRun_(env, ctx, tgId, 'knownList', { mine: true });
+    if (!L.length) return 'У «Мій список» ще нікого немає.';
+    return L.map((p) => p.name + ' — ' + (MCP_STAGE[p.stage] || p.stage) + (p.team ? ' · ' + p.team : '')).join('\n');
+  }
+  if (name === 'move_known') {
+    if (!MCP_STAGE[a.stage]) throw new ApiError('mcp', 'Етап: meet, friends, grow або own.');
+    const L = await mcpRun_(env, ctx, tgId, 'knownList', { mine: true });
+    const want = (Array.isArray(a.names) ? a.names : [a.names]).map((x) => String(x || '').toLowerCase().trim()).filter(Boolean);
+    const ids = [], miss = [];
+    want.forEach((w) => { const p = L.filter((x) => x.name.toLowerCase() === w)[0] || L.filter((x) => x.name.toLowerCase().indexOf(w) >= 0)[0]; if (p) ids.push(p.id); else miss.push(w); });
+    if (!ids.length) throw new ApiError('mcp', 'Нікого з цих імен немає в «Мій список».');
+    await mcpRun_(env, ctx, tgId, 'knownMany', { ids: ids, op: 'stage', stage: a.stage });
+    return '✅ Перенесено на «' + MCP_STAGE[a.stage] + '»: ' + ids.length + (miss.length ? '. Не знайдено: ' + miss.join(', ') : '') + '.';
+  }
+  if (name === 'club_plan') {
+    const t = pickTeam(info.teams, a.team, 'план клубу');
+    const d = await mcpRun_(env, ctx, tgId, 'clubPage', { teamId: t.id });
+    const p = d.plan;
+    const lines = ['Команда: ' + t.name, 'Наступний клуб: ' + p.date + (p.special ? ' · ' + (CLUB_SPECIAL[p.special] || '') : ''), p.topic ? 'Тема: ' + p.topic : 'Тему ще не вписано', p.sermon ? 'Проповідь: ' + p.sermon : '', p.preacher ? 'Проповідник: ' + p.preacher : '', p.scripture ? 'Місце з Біблії: ' + p.scripture : '',
+      (p.program || []).length ? 'Програма: ' + p.program.map((g, i) => (i + 1) + '. ' + g.name).join('; ') : '',
+      (p.roles || []).length ? 'Ролі: ' + p.roles.map((r) => r.name + ' — ' + (r.who.map((w) => w.name).concat(r.text ? [r.text] : []).join(', ') || 'ніхто')).join('; ') : '',
+      d.rate && d.rate.n ? 'Останній клуб (' + d.rate.date + '): оцінка ' + d.rate.club + ' з 5 (' + d.rate.n + ')' : ''];
+    return lines.filter(Boolean).join('\n');
+  }
+  if (name === 'add_club_idea') {
+    const t = pickTeam(info.teams, a.team, 'ідею');
+    if (!String(a.text || '').trim()) throw new ApiError('mcp', 'Яка ідея?');
+    await mcpRun_(env, ctx, tgId, 'clubIdeaAdd', { teamId: t.id, cat: a.cat || 'other', text: a.text, desc: a.desc || '' });
+    return '✅ Ідею додано в кошик клубу «' + t.name + '».';
+  }
+  if (name === 'my_tasks') {
+    const r = await mcpRun_(env, ctx, tgId, 'tasks', {});
+    const L = (r.list || []).filter((t) => t.mine && !t.closed);
+    if (!L.length) return 'Відкритих задач немає.';
+    return L.map((t) => t.id + ' · ' + t.title + (t.due ? ' · до ' + t.due : '') + ' · ' + (TASK_ST[t.mine.status] || t.mine.status) + ' · від ' + t.author).join('\n');
+  }
+  if (name === 'task_status') {
+    await mcpRun_(env, ctx, tgId, 'taskStatus', { id: a.id, status: a.status, note: a.note });
+    return '✅ Статус задачі: ' + (TASK_ST[a.status] || a.status) + '.';
+  }
+  throw new ApiError('mcp', 'Невідома дія: ' + name);
+}
+
 // ліміти Cloudflare (лише власник): запити й CPU сервера, рядки бази за 7 днів — тільки числа
 const FREE_LIM = { requests: 100000, rowsRead: 5000000, rowsWritten: 100000, dbBytes: 500 * 1024 * 1024, cpuMs: 10 };
 async function handleUsage(req, env, ctx) {
@@ -3254,8 +3499,8 @@ API.stats = function (c0, d) {
     const stR = loadStruct_();
     out.recent = dd_(loadLog_().filter((r) => typeOk[r.type] && (ids[r.teamId] || upperRowIn_(scope, r))))
       .sort((a, b) => ((b.created || b.date) > (a.created || a.date) ? 1 : -1)).slice(0, 30)
-      .map((r) => ({ type: r.type, date: r.date, created: r.created || '', team: r.teamId ? (stR.team[r.teamId] || {}).name || '' : '', author: r.author || '', none: r.mode === MODE.none, week: r.mode === MODE.week,
-        teens: r.count, newT: r.newT, leaders: r.leaders, parents: r.parents, hours: r.hours }));
+      .map((r) => ({ id: r.id, type: r.type, date: r.date, created: r.created || '', team: r.teamId ? (stR.team[r.teamId] || {}).name || '' : '', author: r.author || '', none: r.mode === MODE.none, week: r.mode === MODE.week,
+        teens: r.count, newT: r.newT, leaders: r.leaders, parents: r.parents, hours: r.hours, note: r.note || '', topic: r.topic || '', canAsk: canAsk_(c, r) }));
   }
   // офіс бачить по Україні лише загальні цифри — без розбивки по регіонах і командах
   if (c.officeView && scope.level === 'nat') { out.breakdown.rows = []; out.breakdown.title = ''; out.recent = []; out.report = []; out.canNudge = false; }

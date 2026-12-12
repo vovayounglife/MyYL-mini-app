@@ -336,6 +336,7 @@
     if (screen === 'bug') S.bug = { text: '', kind: 'bug', from: S.stack[S.stack.length - 2] || '' };
     if (screen === 'res') { S.res.form = null; loadRes(); }
     if (screen === 'dirs') { ensurePick('dirs'); loadDirs(); }
+    if (screen === 'mcp') { S.mcp = null; loadMcp(); }
     if (screen === 'tasks') { S.tasks.open = o.id || null; S.tasks.form = null; S.tasks.find = null; loadTasks(); }
     if (screen === 'polls') { S.polls.form = null; loadPolls(); }
     if (screen === 'myyl') { S.myyl.open = null; S.tcard = {}; S.tcEdit = null; loadMyyl(); }
@@ -824,6 +825,38 @@
   };
 
 
+  // ───────────── ПІДКЛЮЧИТИ СВІЙ ШІ (MCP) ─────────────
+  const MCP_HOST = () => (window.YL_CONFIG || {}).API_URL || API_HOSTS[0] || '';
+  async function loadMcp() { try { S.mcp = Object.assign(S.mcp || {}, { info: await api('mcpKey', {}) }); } catch (e) { S.mcp = { err: e.message }; } if (S.screen === 'mcp') render(); }
+  VIEWS.mcp = function () {
+    const M = S.mcp || {};
+    let h = header('Підключити свій ШІ', 'Claude, ChatGPT та інші, що підтримують MCP');
+    if (M.err) return h + `<div class="note small">${esc(M.err)}</div>`;
+    if (!M.info) return h + loading();
+    const url = M.key ? MCP_HOST() + '/mcp/' + M.key : '';
+    h += `<div class="card col" style="gap:8px"><div class="small">Підключи MyYL до свого ШІ — і просто пиши йому:</div>
+      <div class="small muted" style="white-space:pre-line">«Внеси малу групу: 6 підлітків, один новий, тема — довіра»
+«Додай у знані Марту Коваль і Остапа Петренка»
+«Що в мене ще не внесено цього тижня?»
+«Який план нашого клубу і хто веде гру?»</div>
+      <div class="xs muted">ШІ працює з твоїми правами — як у застосунку. Видаляти щось через нього не можна. Усе внесене через ШІ позначається.</div></div>`;
+    if (url) {
+      h += `<div class="card col" style="gap:8px"><b>Твоє особисте посилання</b><div class="mcp-url">${esc(url)}</div>
+        <button type="button" class="btn" data-a="mcpCopy">📋 Скопіювати посилання</button>
+        <div class="xs muted">⚠️ Посилання показується лише зараз. Не пересилай його нікому — з ним можна вносити дані від твого імені.</div></div>`;
+    } else if (M.info.has) {
+      h += `<div class="card col" style="gap:6px"><b>✅ ШІ підключено</b><div class="small muted">Посилання створено ${esc(fmtWhen(M.info.created))}${M.info.lastUsed ? ' · востаннє використано ' + esc(fmtWhen(M.info.lastUsed)) + ' · викликів: ' + M.info.calls : ' · ще не використовувалось'}</div>
+        <div class="grid2"><button type="button" class="btn sm sec2" data-a="mcpNew">Нове посилання</button><button type="button" class="btn sm ghost danger-t" data-a="mcpRevoke">Відключити</button></div>
+        <div class="xs muted">Нове посилання замінює старе — старе одразу перестає працювати.</div></div>`;
+    } else h += `<button type="button" class="btn" data-a="mcpNew">🤖 Створити посилання для ШІ</button>`;
+    h += `<div class="sec">Як підключити</div><div class="card col" style="gap:10px">
+      <div><b>Claude</b> (claude.ai, застосунок):<div class="small">Налаштування → Конектори → «Додати власний конектор» → назва «MyYL» → встав посилання → «Додати». Потім у чаті ввімкни MyYL у меню інструментів.</div></div>
+      <div><b>ChatGPT</b>:<div class="small">Налаштування → Застосунки / Конектори → створити власний MCP-сервер → встав посилання. Залежно від плану ChatGPT може дозволяти лише читання.</div></div>
+      <div><b>Інші ШІ</b> (Cursor, Claude Desktop, LM Studio…):<div class="small">додай «віддалений MCP-сервер» (Streamable HTTP) з цим посиланням.</div></div>
+      <div class="xs muted">Імена підлітків, які ти вносиш через ШІ, проходять через сервіс цього ШІ — пам'ятай про згоду батьків.</div></div>`;
+    return h;
+  };
+
   // ───────────── ГОЛОВНА ─────────────
   // ── головна: блоки, які людина сама вмикає й пересуває («Налаштувати вигляд екрану») ──
   const HOME_DEF = [
@@ -1104,7 +1137,10 @@
     if (!L.length) return '';
     return `<div class="sec">Мої останні внесені</div><div class="card list">${L.map((r) => `<button type="button" class="li" ${r.canEdit ? `data-a="repEdit" data-id="${esc(r.id)}"` : 'disabled'}>
       <span style="font-size:20px">${REP_IC[r.type] || '📝'}</span><span class="grow"><span class="b" style="display:block">${esc(typeOf(r.type).label || r.type)} · ${esc(fmtDay(r.date))}${r.mode === 'week' ? ' (тиждень)' : ''}</span>
-      <span class="xs muted">${esc(repLine(r))}${r.type === 'club' && r.teams.length ? ' · ' + esc(r.teams[0]) : ''}</span></span>${r.canEdit ? '<span class="muted">✏️</span>' : ''}</button>`).join('')}</div>
+      <span class="xs muted">${esc(repLine(r))}${r.type === 'club' && r.teams.length ? ' · ' + esc(r.teams[0]) : ''}</span></span>${(r.questions || []).some((q) => !q.answer) ? '<span class="ask-btn on">?</span>' : ''}${r.canEdit ? '<span class="muted">✏️</span>' : ''}</button>
+      ${(r.questions || []).map((q) => { const A0 = S.repAns && S.repAns.id === q.id ? S.repAns : null; return `<div class="li rq" style="cursor:default;display:block"><div class="small">❓ <b>${esc(q.from)}</b>: ${esc(q.text)}</div>
+        ${q.answer ? `<div class="xs muted">Твоя відповідь: ${esc(q.answer)}</div>` : A0 ? `<div class="col" style="gap:6px;margin-top:6px"><textarea class="in" rows="2" maxlength="1000" data-bind="repAns.text" placeholder="Відповідь">${esc(A0.text || '')}</textarea><div class="row" style="gap:8px"><button type="button" class="btn sm" data-a="repAnsSend">${icon('send', 16)} Відповісти</button><button type="button" class="btn sm ghost" data-a="repAnsOpen" data-id="${esc(q.id)}">Скасувати</button></div></div>`
+          : `<div class="row" style="gap:10px;margin-top:4px"><button type="button" class="link-btn xs" data-a="repAnsOpen" data-id="${esc(q.id)}">Відповісти</button>${r.canEdit ? `<button type="button" class="link-btn xs" data-a="repEdit" data-id="${esc(r.id)}">Виправити запис</button>` : ''}</div>`}</div>`; }).join('')}`).join('')}</div>
       <div class="xs muted center">Натисни на запис, щоб виправити кількість, дату чи тему</div>`;
   }
   async function loadMyReps() {
@@ -1355,8 +1391,12 @@
     const nums = (r) => (r.none ? 'не було' : r.type === 'kr' ? fmtNum(r.hours) + ' год' : r.teens + ' п' + (r.newT ? ' (нових ' + r.newT + ')' : '') + (r.leaders ? ' · ' + r.leaders + ' л' : '') + (r.parents ? ' · ' + r.parents + ' батьків' : ''));
     return `<div class="card col" style="gap:6px"><div class="row between"><h2>Останні внесені</h2><span class="xs muted">${list.length}</span></div>
       ${tabs.length > 2 ? `<div class="per">${tabs.map((t) => `<button type="button" class="per-c${cur === t[0] ? ' on' : ''}" data-a="recentT" data-v="${t[0]}">${t[1]} · ${t[0] === 'all' ? all.length : all.filter((r) => r.type === t[0]).length}</button>`).join('')}</div>` : ''}
-      ${shown.map((r) => `<div class="ch-row"><div class="row between" style="gap:8px"><span><span class="tag">${T[r.type]}</span> <span class="b">${esc(fmtDay(r.date))}</span></span><span class="small b">${esc(nums(r))}</span></div>
-        <div class="xs muted">${r.team ? esc(r.team) + ' · ' : ''}${esc(r.author || '—')}${r.created ? ' · внесено ' + esc(fmtDay(String(r.created).slice(0, 10))) : ''}</div></div>`).join('')}
+      ${shown.map((r) => { const Q = S.stats.ask && S.stats.ask.id === r.id ? S.stats.ask : null;
+        return `<div class="ch-row"><div class="row between" style="gap:8px"><span><span class="tag">${T[r.type]}</span> <span class="b">${esc(fmtDay(r.date))}</span></span><span class="row" style="gap:6px"><span class="small b">${esc(nums(r))}</span>${r.canAsk ? `<button type="button" class="ask-btn${Q ? ' on' : ''}" data-a="askOpen" data-id="${esc(r.id)}" aria-label="Поставити питання" title="Поставити питання автору">?</button>` : ''}</span></div>
+        <div class="xs muted">${r.team ? esc(r.team) + ' · ' : ''}${esc(r.author || '—')}${r.created ? ' · внесено ' + esc(fmtDay(String(r.created).slice(0, 10))) : ''}${r.topic ? ' · ' + esc(r.topic) : ''}</div>
+        ${Q ? `<div class="col" style="gap:6px;margin-top:6px"><textarea class="in" rows="2" maxlength="1000" data-bind="stats.ask.text" placeholder="Питання до ${esc(r.author || 'автора')}: наприклад, «Чи точно ${esc(nums(r))}?»">${esc(Q.text || '')}</textarea>
+          <div class="row" style="gap:8px"><button type="button" class="btn sm" data-a="askSend">${icon('send', 16)} Надіслати в бот</button><button type="button" class="btn sm ghost" data-a="askOpen" data-id="${esc(r.id)}">Скасувати</button></div>
+          <div class="xs muted">Запис не зміниться — ${esc(r.author || 'автор')} отримає твоє питання і зможе виправити чи відповісти.</div></div>` : ''}</div>`; }).join('')}
       ${list.length > 5 ? `<button type="button" class="link-btn" data-a="recentMore">${S.stats.recentAll ? 'Згорнути' : 'Показати ще (' + (list.length - 5) + ')'}</button>` : ''}</div>`;
   }
   // історія звітів за клуб однієї команди (внизу статистики) + «змінити»
@@ -2443,6 +2483,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     manage.push({ k: 'notif', label: 'Сповіщення', sub: 'що бот надсилає тобі', icon: 'bell', ic: 'ic-yellow' });
     // 5. застосунок
     const app = [{ k: 'install', label: IS_INSTALLED ? 'Застосунок MyYL' : 'Додати на головний екран', sub: IS_INSTALLED ? 'встановлено ✓' : (S.homeSt === 'added' ? 'іконку додано ✓' : 'іконка YL на телефоні — як це зробити'), icon: 'phoneApp', ic: 'ic-teal' }];
+    if (me().status === 'active') app.push({ k: 'mcp', label: '🤖 Підключити свій ШІ', sub: 'вносити звіти й знаних через Claude чи інший ШІ', icon: 'idea', ic: 'ic-purple' });
     app.push({ k: 'bug', label: 'Повідомити про помилку чи запропонувати ідею', sub: 'помилка, коментар чи ідея — напиши', icon: 'send', ic: 'ic-coral' });
     // 6. адмінка — усе, що відкрите лише власнику застосунку
     const adm = !c.isSuper || VIEW_AS ? [] : [
@@ -2875,6 +2916,17 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.back = back;
   A.tab = (d) => go(d.s);
   A.tabGo = (d) => go(d.s);
+  A.mcpNew = async () => {
+    if (S.mcp && S.mcp.info && S.mcp.info.has && !(await confirmAsk('Створити нове посилання? Старе одразу перестане працювати — його доведеться замінити у своєму ШІ.'))) return;
+    const r = await run(() => api('mcpKey', { op: 'new' }), 'Посилання створено');
+    if (r) { S.mcp.key = r.key; S.mcp.info = { has: true, created: r.created, lastUsed: '', calls: 0 }; render(); }
+  };
+  A.mcpRevoke = async () => {
+    if (!(await confirmAsk('Відключити ШІ? Посилання перестане працювати.'))) return;
+    const r = await run(() => api('mcpKey', { op: 'revoke' }), 'Відключено');
+    if (r) { S.mcp = { info: { has: false } }; render(); }
+  };
+  A.mcpCopy = async () => { try { await navigator.clipboard.writeText(MCP_HOST() + '/mcp/' + S.mcp.key); toast('Посилання скопійовано', 'success'); } catch (e) { toast('Виділи посилання і скопіюй вручну'); } };
   A.taskBy = (d) => { S.tasks.form.byPeople = d.v === '1'; render(); };
   A.taskPerson = (d) => { const P = S.tasks.form.people || (S.tasks.form.people = {}); if (P[d.id]) delete P[d.id]; else P[d.id] = d.n; render(); };
   let taskFindT = null;
@@ -3153,6 +3205,20 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       editId: r.id, origDate: r.date, wasNone: r.none, teamsLabel: r.teams.join(', ') };
     if (S.add.mark && !S.knownCache[r.teamId]) A.addMark(null, { checked: true });
     render(); window.scrollTo(0, 0);
+  };
+  A.askOpen = (d) => { S.stats.ask = S.stats.ask && S.stats.ask.id === d.id ? null : { id: d.id, text: '' }; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.askSend = async () => {
+    const Q = S.stats.ask;
+    if (!Q || String(Q.text || '').trim().length < 3) return toast('Напиши питання');
+    const r = await run(() => api('reportAsk', { id: Q.id, text: Q.text }), 'Питання надіслано в бот');
+    if (r) { S.stats.ask = null; render(); }
+  };
+  A.repAnsOpen = (d) => { S.repAns = S.repAns && S.repAns.id === d.id ? null : { id: d.id, text: '' }; render(); };
+  A.repAnsSend = async () => {
+    const Q = S.repAns;
+    if (!Q || !String(Q.text || '').trim()) return toast('Напиши відповідь');
+    const r = await run(() => api('reportAnswer', { id: Q.id, text: Q.text }), 'Відповідь надіслано');
+    if (r) { S.repAns = null; loadMyReps(); }
   };
   A.repCancel = () => { initAdd(S.add.type); render(); window.scrollTo(0, 0); };
   A.repSave = async () => {
