@@ -3062,6 +3062,14 @@ const MCP_TOOLS = [
   { name: 'move_known', title: 'Змінити етап знаних', description: 'Перенести знаних (за іменами з my_known) на інший етап.',
     props: { names: { type: 'array', items: { type: 'string' } }, stage: { type: 'string', enum: ['meet', 'friends', 'grow', 'own'] } }, req: ['names', 'stage'] },
   { name: 'club_plan', title: 'План клубу', ro: true, description: 'План найближчого клубу команди: дата, тема, програма, ролі й хто відповідальний, оцінки останнього клубу.', props: { team: { type: 'string' } } },
+  { name: 'edit_club_plan', title: 'Змінити план клубу', description: 'Змінити план найближчого клубу команди: дата (РРРР-ММ-ДД, лише капітан чи адмін), тема, тема проповіді, проповідник, місце з Біблії, нотатка, особливий клуб (easter / christmas / thanks / none). Передай лише те, що змінюється.',
+    props: { team: { type: 'string' }, date: { type: 'string' }, topic: { type: 'string' }, sermon: { type: 'string' }, preacher: { type: 'string' }, scripture: { type: 'string' }, note: { type: 'string' },
+      special: { type: 'string', enum: ['easter', 'christmas', 'thanks', 'none'] } } },
+  { name: 'set_club_program', title: 'Програма клубу', description: 'Задати програму найближчого клубу по порядку. Кожен пункт: kind — game (гра), ggame (велика гра), song (пісня), talk (проповідь/слово), other; name — назва; desc — опис/правила. mode: replace — замінити всю програму (за замовчуванням), append — додати в кінець, remove — прибрати пункти з такими назвами.',
+    props: { team: { type: 'string' }, mode: { type: 'string', enum: ['replace', 'append', 'remove'] },
+      items: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: ['game', 'ggame', 'song', 'talk', 'other'] }, name: { type: 'string' }, desc: { type: 'string' } }, required: ['name'] } } }, req: ['items'] },
+  { name: 'assign_club_role', title: 'Роль у клубі', description: 'Призначити людей з команди на роль у найближчому клубі (наприклад «Ведучий», «Гра», «Музика», «Привітання»). Якщо такої ролі ще немає — вона додасться. people — імена з команди; text — підказка до ролі. remove: true — прибрати роль.',
+    props: { team: { type: 'string' }, role: { type: 'string' }, people: { type: 'array', items: { type: 'string' } }, text: { type: 'string' }, remove: { type: 'boolean' } }, req: ['role'] },
   { name: 'add_club_idea', title: 'Ідея в кошик клубу', description: 'Додати ідею в кошик ідей клубу команди. cat: game — гра (додай опис правил у desc), song — пісня, topic — тема, other — інше.',
     props: { team: { type: 'string' }, cat: { type: 'string', enum: ['game', 'song', 'topic', 'other'] }, text: { type: 'string' }, desc: { type: 'string' } }, req: ['text'] },
   { name: 'my_tasks', title: 'Мої задачі', ro: true, description: 'Задачі, доручені користувачу (з id) і його статус.', props: {} },
@@ -3204,6 +3212,47 @@ async function mcpCall_(env, ctx, tgId, name, a) {
       (p.roles || []).length ? 'Ролі: ' + p.roles.map((r) => r.name + ' — ' + (r.who.map((w) => w.name).concat(r.text ? [r.text] : []).join(', ') || 'ніхто')).join('; ') : '',
       d.rate && d.rate.n ? 'Останній клуб (' + d.rate.date + '): оцінка ' + d.rate.club + ' з 5 (' + d.rate.n + ')' : ''];
     return lines.filter(Boolean).join('\n');
+  }
+  if (name === 'edit_club_plan' || name === 'set_club_program' || name === 'assign_club_role') {
+    const t = pickTeam(info.teams, a.team, 'план клубу');
+    const pg = await mcpRun_(env, ctx, tgId, 'clubPage', { teamId: t.id });
+    const p = pg.plan;
+    if (!pg.can || !pg.can.edit) throw new ApiError('mcp', 'План клубу змінюють капітан, адмін команди та лідери.');
+    const body = { teamId: t.id, id: p.id || '', date: p.date, topic: p.topic || '', sermon: p.sermon || '', preacher: p.preacher || '', scripture: p.scripture || '', note: p.note || '',
+      format: p.format || 'club', special: p.special || '', program: (p.program || []).map((g) => ({ kind: g.kind, name: g.name, desc: g.desc || '' })),
+      roles: (p.roles || []).map((r) => ({ name: r.name, text: r.text || '', who: r.who.map((w) => w.id) })) };
+    let done = '';
+    if (name === 'edit_club_plan') {
+      ['date', 'topic', 'sermon', 'preacher', 'scripture', 'note'].forEach((k) => { if (a[k] != null) body[k] = String(a[k]); });
+      if (a.special != null) body.special = a.special === 'none' ? '' : a.special;
+      done = 'План клубу оновлено';
+    } else if (name === 'set_club_program') {
+      const items = (Array.isArray(a.items) ? a.items : []).map((g) => ({ kind: ['game', 'ggame', 'song', 'talk', 'other'].indexOf(g && g.kind) >= 0 ? g.kind : 'other', name: String((g && g.name) || '').trim(), desc: String((g && g.desc) || '') })).filter((g) => g.name);
+      if (!items.length) throw new ApiError('mcp', 'Які пункти програми?');
+      if (a.mode === 'remove') { const rm = items.map((g) => g.name.toLowerCase()); body.program = body.program.filter((g) => rm.indexOf(g.name.toLowerCase()) < 0); }
+      else body.program = a.mode === 'append' ? body.program.concat(items) : items;
+      done = 'Програма клубу: ' + (body.program.map((g, i) => (i + 1) + '. ' + g.name).join('; ') || 'порожня');
+    } else {
+      const rn = String(a.role || '').trim();
+      if (!rn) throw new ApiError('mcp', 'Яка роль?');
+      const idx = body.roles.findIndex((r) => r.name.toLowerCase() === rn.toLowerCase());
+      if (a.remove) { if (idx >= 0) body.roles.splice(idx, 1); done = 'Роль «' + rn + '» прибрано'; }
+      else {
+        const ppl = pg.people || [], ids = [], miss = [];
+        (Array.isArray(a.people) ? a.people : a.people ? [a.people] : []).forEach((n) => {
+          const w = String(n).toLowerCase().trim();
+          const hit = ppl.filter((x) => x.name.toLowerCase() === w)[0] || ppl.filter((x) => { const sc = nameScore_(w, x.name); return sc.alike || sc.s >= 1; })[0];
+          if (hit) ids.push(hit.id); else miss.push(n);
+        });
+        if (miss.length && !ids.length) throw new ApiError('mcp', 'У команді не знайдено: ' + miss.join(', ') + '. Учасники: ' + ppl.map((x) => x.name).join(', ') + '.');
+        const r = idx >= 0 ? body.roles[idx] : (body.roles.push({ name: rn, text: '', who: [] }), body.roles[body.roles.length - 1]);
+        r.who = uniq_(ids.length ? ids : r.who);
+        if (a.text != null) r.text = String(a.text);
+        done = 'Роль «' + r.name + '»: ' + (r.who.map((id) => (ppl.filter((x) => x.id === id)[0] || {}).name).filter(Boolean).join(', ') || 'ще ніхто') + (miss.length ? '. Не знайдено: ' + miss.join(', ') : '');
+      }
+    }
+    const r = await mcpRun_(env, ctx, tgId, 'clubPlanSave', body);
+    return '✅ ' + done + ' · клуб ' + r.date + ' (' + t.name + ').';
   }
   if (name === 'add_club_idea') {
     const t = pickTeam(info.teams, a.team, 'ідею');

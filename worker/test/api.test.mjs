@@ -1512,6 +1512,15 @@ ok(evr.length === 2, 'нагадування про подію двом учас
   if (del) await api(LEAD, 'knownMany', { ids: [del.id], op: 'archive' });
   const gone = (await api(LEAD, 'myReports', {})).data.find((y) => y.topic === 'Через ШІ');
   if (gone) await api(LEAD, 'reportDelete', { id: gone.id });
+  const tmN = (await api(LEAD, 'mcpInfo', {})).data.teams[0].name;
+  x = await rpc(key, 'tools/call', { name: 'edit_club_plan', arguments: { team: tmN, topic: 'Тема від ШІ', special: 'thanks' } });
+  ok(x.result && !x.result.isError, 'MCP: план клубу змінено ' + JSON.stringify(x.result && x.result.content));
+  x = await rpc(key, 'tools/call', { name: 'set_club_program', arguments: { team: tmN, items: [{ kind: 'game', name: 'Крокодил', desc: 'Показуємо слова без слів' }, { kind: 'song', name: 'Way Maker' }] } });
+  ok(x.result && /1\. Крокодил; 2\. Way Maker/.test(x.result.content[0].text), 'MCP: програма клубу');
+  x = await rpc(key, 'tools/call', { name: 'assign_club_role', arguments: { team: tmN, role: 'Ведучий', people: ['Лід Ер'] } });
+  ok(x.result && /Ведучий»: Лід Ер/.test(x.result.content[0].text), 'MCP: роль у клубі ' + JSON.stringify(x.result && x.result.content));
+  x = await rpc(key, 'tools/call', { name: 'club_plan', arguments: { team: tmN } });
+  ok(/Тема від ШІ/.test(x.result.content[0].text) && /Ведучий — Лід Ер/.test(x.result.content[0].text) && /Крокодил/.test(x.result.content[0].text), 'MCP: план видно з усіма змінами');
   r = await api(LEAD, 'mcpKey', { op: 'revoke' });
   x = await rpc(key, 'tools/list');
   ok(x.error && /недійсний/.test(x.error.message), 'MCP: відкликаний ключ не працює');
