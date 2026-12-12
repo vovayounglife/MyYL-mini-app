@@ -132,7 +132,7 @@ export default {
     const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
     if (DAYS[p.dow % 7] === day && p.hour === hour) { await S.loadLog(weekKey_(new Date())); use(S, () => weeklyReminder()); }
     if (p.hour === 9) { await S.loadEvents(); use(S, () => eventReminder()); }
-    if (p.hour === 9) { const t0 = kyivDay(when); await S.loadWsDue(addDaysKey_(t0, -1), addDaysKey_(t0, 1)); use(S, () => wsReminder_()); }
+    if (p.hour === 9) { const t0 = kyivDay(when); await S.loadWsDue(t0, addDaysKey_(t0, 1)); use(S, () => wsReminder_()); }
     // хто вже в боті, але ще записаний у складі «без MyYL» — обʼєднуємо
     use(S, () => linkPlaceholders_());
     await S.flush();
@@ -4552,7 +4552,8 @@ async function drainOutbox(env, n) {
 function weeklyReminder() {
   const by = {};
   let sent = 0;
-  loadRoles_().filter((r) => r.status === ST.ACTIVE && r.level === 'team').forEach((r) => { (by[r.tgId] = by[r.tgId] || []).push(r); });
+  // лише капітани й адміни команд — ті, хто вносить клуб
+  loadRoles_().filter((r) => r.status === ST.ACTIVE && r.level === 'team' && (r.key === 'CAPTAIN' || r.key === 'TEAM_ADMIN')).forEach((r) => { (by[r.tgId] = by[r.tgId] || []).push(r); });
   Object.keys(by).forEach((id) => {
     if (!wants_(id, 'remind')) return;
     const miss = weekStatus_({ id: id, roles: by[id] }).items.filter((x) => x.status === 'missing' && x.type === 'club');
@@ -4561,11 +4562,11 @@ function weeklyReminder() {
       '\n\nЯкщо цього тижня не було — просто відміть «Не було».', 'Заповнити');
     sent++;
   });
-  bcLog_('auto', '🔔 Нагадування: за цей тиждень ще не заповнено клуб. Якщо клубу не було — відміть «Не було».', 'хто ще не вніс клуб за тиждень', sent, null);
+  bcLog_('auto', '🔔 Нагадування: за цей тиждень ще не заповнено клуб. Якщо клубу не було — відміть «Не було».', 'капітани й адміни команд, які ще не внесли клуб', sent, null);
 }
 
 function eventReminder() {
-  const days = String(S.setting('EVENT_REMIND_DAYS') || '3,1').split(',').map(Number).filter(isFinite);
+  const days = String(S.setting('EVENT_REMIND_DAYS') || '1').split(',').map(Number).filter(isFinite);
   const today = kyivDay(new Date());
   days.forEach((n) => {
     const day = addDaysKey_(today, n);
@@ -6278,8 +6279,8 @@ async function wsAdmin_(env, ctx, action, body) {
 function wsReminder_() {
   const today = kyivDay(new Date());
   (S.wsDue || []).forEach((x) => {
-    if (x.reminded === today) return;
-    const d = x.due === today ? 0 : x.due < today ? -1 : 1;
+    if (x.reminded === today || x.due < today) return; // про прострочені не нагадуємо
+    const d = x.due === today ? 0 : 1;
     const head = d === 1 ? '⏰ <b>Завтра дедлайн</b>' : d === 0 ? '🔥 <b>Сьогодні дедлайн</b>' : '⚠️ <b>Дедлайн минув учора</b>';
     const to = (x.who.length ? x.who.filter((id) => x.doneBy.indexOf(id) < 0) : [x.authorId]).filter((id) => isReal_(id) && wants_(id, 'tasks') && (wsPersonal_(x.ws) ? x.ws === 'p:' + id : (S.wsOpen[x.ws] || isSuperId_(id))));
     to.forEach((id) => sendApp_(id, head + ' · ' + esc_(wsPersonal_(x.ws) ? 'особисті задачі' : S.wsNames[x.ws] || 'робочий простір') + '\n\n<b>' + esc_(x.title) + '</b>' + (x.check.length ? '\n☑️ ' + x.check.filter((k) => k.d).length + ' з ' + x.check.length : ''), 'Відкрити задачу', wsCardLink_(x.id)));

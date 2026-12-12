@@ -1446,7 +1446,7 @@ const evr = sent.filter((s) => /Табір/.test(s.text || ''));
 console.log('   тижневих нагадувань:', rem.length, rem.map((s) => s.chat_id).join(','), '| про подію:', evr.length);
 const capMsg = rem.find((s) => s.chat_id === '4');
 ok(!capMsg && !rem.some((s) => /Мала група|Контактна/.test(s.text)) && rem.every((s) => /Клуб/.test(s.text)), 'тижневе нагадування: лише клуб, і лише якщо не здано');
-ok(evr.length === 2, 'нагадування про подію двом учасникам');
+ok(evr.length === 0, 'за 3 дні до події не нагадуємо — лише за 1 день');
 // ── мої останні внесені: виправити й видалити ──
 {
   let r = await api(LEAD, 'saveReport', { type: 'mg', mode: 'event', date: T.kyivDay(new Date()), teens: 3, newT: 0, leaders: 1, topic: 'Тест-виправлення' });

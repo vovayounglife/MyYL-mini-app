@@ -403,7 +403,7 @@ sent.length = 0;
 await W.scheduled({ scheduledTime: ts }, env, ectx); await Promise.all(waits.splice(0));
 const rem = sent.filter((s) => /дедлайн/i.test(s.text || ''));
 ok(rem.some((s) => s.chat_id === '7' && /Сьогодні дедлайн/.test(s.text) && /Сьогодні/.test(s.text)), 'нагадування: сьогодні');
-ok(rem.some((s) => s.chat_id === '7' && /минув учора/.test(s.text)), 'нагадування: прострочено');
+ok(!rem.some((s) => /минув/.test(s.text)), 'нагадування: про прострочені не пишемо');
 ok(rem.some((s) => s.chat_id === '7' && /Завтра дедлайн/.test(s.text) && /Підготувати табір/.test(s.text)), 'нагадування: завтра');
 ok(rem.some((s) => s.chat_id === '1' && /Без виконавця/.test(s.text)), 'без виконавця — нагадування автору');
 ok(!rem.some((s) => /Вже готово/.test(s.text)), 'виконані не нагадуються');
