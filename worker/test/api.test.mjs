@@ -1433,6 +1433,9 @@ ok(r.ok && !r.data.recent.length, 'статистика: офіс по Укра�
   let mm = (await api(CAP, 'knownList', { mine: true })).data.find((x) => x.id === kx.id);
   const tm = (await api(CAP, 'knownList', { units: ['t:' + tid] })).data.find((x) => x.id === kx.id);
   ok(r.ok && mm && mm.stage === 'friends' && mm.link && tm.stage === kx.stage && tm.myStage === 'friends', 'знані: додано в «Мій список» зі своїм етапом, у команді етап не змінився');
+  await api(VOVA, 'knownMy', { ids: [kx.id], stage: 'meet' });
+  const tm2 = (await api(CAP, 'knownList', { units: ['t:' + tid] })).data.find((x) => x.id === kx.id);
+  ok(tm2.mates.length === 2 && tm2.mates[0].me && tm2.mates.some((x) => !x.me && x.stage === 'meet'), 'знані: у команді видно всіх, хто з підлітком контактує (' + JSON.stringify(tm2.mates) + ')');
   r = await api(CAP, 'knownMy', { ids: [kx.id], stage: '' });
   mm = (await api(CAP, 'knownList', { mine: true })).data.find((x) => x.id === kx.id);
   ok(r.ok && (!mm || !mm.link), 'знані: прибрано з «Мого списку»');

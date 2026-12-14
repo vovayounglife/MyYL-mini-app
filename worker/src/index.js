@@ -235,6 +235,10 @@ async function runAs_(S, tgUser, action, d, viewAs, actAs) {
       // «Мій список» — також знані моїх команд, де я вказаний(а) в «Хто з лідерів веде»
       if (d.mine && body.action === 'knownList') await S.loadKnownTeams(uniq_(S.b.roles.filter((r) => r.tgId === String(tgUser.id) && r.level === 'team' && r.status === ST.ACTIVE).map((r) => r.unitId)));
       if (!d.mine) await S.loadKnownTeams(unitTeams_(S.b, d));
+      if (body.action === 'knownList') {
+        const kids = [].concat.apply((S.knownLinked || []).map((r) => r.id), Object.keys(S.known || {}).map((t) => (S.known[t] || []).map((r) => r.id)));
+        await S.loadKnownMates(uniq_(kids).slice(0, 5000));
+      }
       const rid = str_(d.id || (d.item && d.item.id));
       if (rid) await S.loadKnownRow(rid);
       if (Array.isArray(d.ids) && d.ids.length) {
@@ -439,6 +443,13 @@ class Store {
     ]);
     this.events = (ev.results || []).map((r) => ({ id: r.id, roles: String(r.roles || '').split(',').filter(Boolean), aud: String(r.aud || '').split(',').filter(Boolean), level: r.level, unitId: r.unit_id || '', title: r.title || '', date: r.date, end: r.end_date && r.end_date > r.date ? r.end_date : '', time: r.time || '', place: r.place || '', desc: r.descr || '', authorId: r.author_id || '', author: r.author || '', rep: REPEAT[r.rep] ? r.rep : '', until: r.rep_until || '', skip: String(r.rep_skip || '').split(',').filter(Boolean), chg: (() => { try { return r.chg ? JSON.parse(r.chg) : null; } catch (x) { return null; } })() }));
     this.rsvp = (rs.results || []).map((r) => ({ eventId: r.event_id, tgId: r.tg_id, name: r.name || '', team: r.team || '', ans: RSVP_ANS[r.ans] ? r.ans : 'yes', at: r.created || '' }));
+  }
+  // хто з людей тримає підлітка у своєму списку (може бути кілька) — для показу в командній табличці
+  async loadKnownMates(ids) {
+    this.knownMates = {};
+    if (!ids.length) return;
+    const rs = await this.db.prepare('SELECT known_id, tg_id, stage FROM known_mine WHERE known_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all();
+    (rs.results || []).forEach((r) => { (this.knownMates[r.known_id] = this.knownMates[r.known_id] || []).push(r); });
   }
   async loadKnownTeams(ids) {
     if (!ids.length) return;
@@ -1779,8 +1790,12 @@ API.knownList = function (c, d) {
     rows = [].concat.apply([], teams.map((id) => (S.known[id] || []).filter((r) => r.active)));
   }
   const L = S.knownLinks || {};
+  const M = S.knownMates || {};
   return rows.map((r) => {
-    const o = Object.assign(knownOut_(r), { teamId: r.team_id || '', team: r.team_id ? (st.team[r.team_id] || {}).name || '' : NO_TEAM, canEdit: canRowEdit_(c, r), myStage: L[r.id] || '' });
+    // з ким із людей підліток контактує: хто «веде» + хто додав собі в список (зі своїм етапом)
+    const mates = (M[r.id] || []).map((x) => ({ id: x.tg_id, name: (getPerson_(x.tg_id) || {}).name || '', stage: x.stage || 'meet', me: x.tg_id === c.id })).filter((x) => x.name)
+      .sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0) || a.name.localeCompare(b.name, 'uk'));
+    const o = Object.assign(knownOut_(r), { teamId: r.team_id || '', team: r.team_id ? (st.team[r.team_id] || {}).name || '' : NO_TEAM, canEdit: canRowEdit_(c, r), myStage: L[r.id] || '', mates: mates });
     if (d.mine && L[r.id]) { o.teamStage = o.stage; o.stage = L[r.id]; o.link = true; } // у «Моєму списку» — мій етап
     return o;
   }).sort((a, b) => a.name.localeCompare(b.name));

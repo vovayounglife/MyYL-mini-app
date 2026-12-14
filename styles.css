@@ -819,3 +819,7 @@ html.dark .wth { background: color-mix(in srgb, var(--dc) 30%, transparent); col
 .arch-act { display: flex; gap: 8px; flex-wrap: wrap; padding: 2px 14px 12px; }
 .arch-act .btn { flex: 1 1 auto; min-height: 38px; }
 .arch-edit { border: 1.5px dashed var(--accent); }
+.mate-st { flex: none; font-size: 12px; font-weight: 700; line-height: 1; padding: 6px 10px; border-radius: 999px; background: var(--soft, rgba(0,0,0,.06)); color: var(--text); }
+.mate-st.st-friends { background: rgba(255, 140, 60, .16); }
+.mate-st.st-grow { background: rgba(20, 163, 148, .16); }
+.mate-st.st-own { background: rgba(91, 124, 250, .16); }

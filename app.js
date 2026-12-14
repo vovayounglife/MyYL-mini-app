@@ -2705,7 +2705,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       const col = list.filter((p) => (p.stage || 'meet') === st[0]);
       return `<section class="col-st st-${st[0]}" aria-label="${esc(st[1])}"><div class="col-h"><span>${esc(st[1])}</span><span class="n">${col.length}</span></div>
         ${col.length ? col.map((p) => `<button type="button" class="kcard${ksel && ksel[p.id] ? ' ksel-on' : ''}${ksel && !selOk(p) ? ' dim' : ''}" ${ksel ? (selOk(p) ? `data-a="knownSel" data-id="${esc(p.id)}"` : 'disabled') : `data-a="knownOpen" data-id="${esc(p.id)}"`} data-name="${esc(p.name.toLowerCase())}"><span class="b" style="display:block">${ksel ? `<span class="kck">${ksel[p.id] ? '✓' : ''}</span>` : ''}${esc(p.name)}</span>
-          <span class="xs muted">${(browse && p.myStage) || (!browse && p.link) ? '⭐ ' : ''}${esc([multiTeam ? p.team : '', p.grade, p.leader ? 'веде ' + p.leader : ''].filter(Boolean).join(' · ') || (p.phone ? p.phone : (p.canEdit ? 'додай контакти' : '')))}</span></button>`).join('') : '<div class="xs muted" style="padding:6px 4px">Поки нікого</div>'}</section>`;
+          <span class="xs muted">${(browse && p.myStage) || (!browse && p.link) ? '⭐ ' : ''}${esc([multiTeam ? p.team : '', p.grade, p.leader ? 'веде ' + p.leader : '', (p.mates || []).length ? '👥 ' + p.mates.map((m) => (m.me ? 'ти' : String(m.name).split(' ')[0])).join(', ') : ''].filter(Boolean).join(' · ') || (p.phone ? p.phone : (p.canEdit ? 'додай контакти' : '')))}</span></button>`).join('') : '<div class="xs muted" style="padding:6px 4px">Поки нікого</div>'}</section>`;
     }).join('')}</div>`;
     return h;
   };
@@ -2727,6 +2727,10 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
         ? `<div class="card col" style="gap:8px"><div class="small muted">⭐ У моєму списку</div>${stagePills(p.myStage, 'knownMyStage')}<button type="button" class="link-btn small" style="align-self:flex-start" data-a="knownMyStage" data-st="">Прибрати з мого списку</button></div>`
         : `<div class="card col" style="gap:8px"><div class="small muted">⭐ Додати в мій список — я теж знаю цього підлітка:</div>${stagePills('', 'knownMyStage')}</div>`;
     }
+    // з ким підліток контактує — може бути кілька людей
+    if (p.leader || (p.mates || []).length) h += `<div class="card col" style="gap:6px"><div class="small muted">👥 Хто з ним контактує</div>
+      ${p.leader ? `<div class="row between"><span>${esc(p.leader)}</span><span class="xs muted">веде</span></div>` : ''}
+      ${(p.mates || []).map((m) => `<div class="row between"><span>${esc(m.name)}${m.me ? ' <span class="xs muted">(ти)</span>' : ''}</span><span class="mate-st st-${esc(m.stage)}">${esc(stageLabel(m.stage))}</span></div>`).join('')}</div>`;
     const tel = String(p.phone || '').replace(/[^\d+]/g, '');
     const ig = String(p.ig || '').replace(/^@/, '');
     if (tel || ig) h += `<div class="grid2">${tel ? `<button type="button" class="btn sec2" data-a="openUrl" data-url="tel:${esc(tel)}">${icon('phone', 18)} Подзвонити</button>` : ''}${ig ? `<button type="button" class="btn sec2" data-a="openUrl" data-url="https://instagram.com/${esc(encodeURIComponent(ig))}">Instagram</button>` : ''}</div>`;
