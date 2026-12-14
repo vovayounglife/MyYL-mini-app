@@ -316,7 +316,20 @@
     if (screen === 'calendar' && S.events) { /* показуємо, що є, і тихо оновлюємо */ }
     if (screen === 'calendar') { S.ev = o.ev || null; S.evForm = null; loadEvents(); }
     if (screen === 'add') { if (o.type) { S.addKnown = false; S.addFin = false; } S.fx.data = null; S.myReps = null; initAdd(o.type, o.teamId); }
-    if (screen === 'stats') { if (o.scope) setPick('stats', o.scope); ensurePick('stats'); if (o.cat) S.stats.cat = o.cat; if (S.stats.cat === 'my') loadMyStats(); else loadStats(); }
+    if (screen === 'stats') {
+      S.stSheet = null;
+      if (o.scope) setPick('stats', o.scope);
+      else if (!S.pick.stats) {
+        // відкриваємо там, де людина дивилась востаннє; інакше — на її рівні (капітан — команда, директор ерії — ерія)
+        const T = pkTree('stats'), last = LS.get('stLast');
+        if (last && last.length && last.every((k) => T.by[k])) makePick('stats', last, last.length > 1);
+        else ensurePick('stats', (S.me.scopes || []).map((x) => x.key).concat(ownTeamKeys('team')));
+      }
+      ensurePick('stats');
+      if (o.cat && o.cat !== 'my') S.stats.cat = o.cat;
+      if (S.stats.cat === 'my') S.stats.cat = 'overview';
+      loadStats();
+    }
     if (screen === 'known') { S.known.detail = null; S.known.edit = null; S.known.bulk = null; S.known.sel = null; if (S.known.mode === 'browse') ensurePick('known', ownTeamKeys('known')); loadKnown(); }
     if (screen === 'team') { S.team.open = null; S.team.sel = null; S.tcEdit = null; S.tcard = {}; ensurePick('team', ownTeamKeys('team')); loadTeam(); }
     if (screen === 'finance') { ensurePick('finance', ownTeamKeys('finance')); loadFin(); }
@@ -353,7 +366,7 @@
 
 
   // точкова діаграма: скільки було на кінець кожного тижня/місяця
-  function trendCard(t) {
+  function trendCard(t, tabs) {
     const P = t.points, n = P.length, W = 320, H = 150, L = 14, R = 14, T = 22, B = 26;
     const vs = P.map((p) => p.v).concat([t.from]);
     let lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs);
@@ -371,7 +384,7 @@
     }).join('');
     const labels = P.map((p, i) => (i % step === 0 || i === n - 1) && !(i !== n - 1 && n - 1 - i < step / 2) ? `<text x="${X(i).toFixed(1)}" y="${H - 6}" class="tr-l" text-anchor="${i === 0 && n > 1 ? 'start' : i === n - 1 && n > 1 ? 'end' : 'middle'}">${esc(p.label)}</text>` : '').join('');
     return `<div class="card trend"><div class="row between" style="align-items:flex-start;gap:10px"><span><h2>${esc(t.title)}</h2><div class="small muted">${esc(t.sub)}</div></span>
-      <span class="tr-delta ${cls}">${delta > 0 ? '▲ +' + nf(delta) : delta < 0 ? '▼ −' + nf(-delta) : 'без змін'}</span></div>
+      <span class="tr-delta ${cls}">${delta > 0 ? '▲ +' + nf(delta) : delta < 0 ? '▼ −' + nf(-delta) : 'без змін'}</span></div>${tabs || ''}
       <div class="xs muted" style="margin-top:4px">На початку періоду — <b>${nf(t.from)}</b>, зараз — <b>${nf(t.to)}</b></div>
       <svg viewBox="0 0 ${W} ${H}" class="tr-svg">${grid}<path d="${line}" class="tr-line"/>${dots}${labels}</svg></div>`;
   }
@@ -432,6 +445,8 @@
       S.stats.data = d; S.stats.at = 'оновлено о ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes());
       if (d.scope.level !== 'multi' && S.pick.stats.keys.join() !== d.scope.key) setPick('stats', d.scope.key);
       S.stats.cat = d.cat;
+      LS.set('stLast', S.pick.stats.keys);
+      if (d.scope.level !== 'multi') LS.set('stRecent', [d.scope.key].concat((LS.get('stRecent') || []).filter((k) => k !== d.scope.key)).slice(0, 6));
       S.statsMem = S.statsMem || {}; S.statsMem[key] = d; S.statsMem[statsKey()] = d;
       LS.set('st:' + statsKey(), d);
     } catch (e) { toast(e.message); }
@@ -546,7 +561,7 @@
     const vb = VIEW_AS && S.me && S.me.viewAs ? `<div class="viewbar" role="status"><span class="grow">👁 <b>Режим перегляду</b> · ${esc(S.me.viewAs.label)} · ${esc(S.me.viewAs.unitName || '')}</span><button type="button" data-a="viewExit">Вийти</button></div>` : '';
     // рядки вибору регіон / ерія / команда: зберігаємо, куди їх прогорнули вбік
     document.querySelectorAll('.pk-s[data-row]').forEach((x) => { S.pkScroll = S.pkScroll || {}; S.pkScroll[x.dataset.row] = x.scrollLeft; });
-    $app.innerHTML = ab + vb + `<main class="main${nav ? '' : ' no-nav'}${enter ? ' enter' : ''}${vb || ab ? ' has-viewbar' : ''}">${view}</main>${nav}` + (S.thanks ? `<div class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="thxT"><div class="modal">
+    $app.innerHTML = ab + vb + `<main class="main${nav ? '' : ' no-nav'}${enter ? ' enter' : ''}${vb || ab ? ' has-viewbar' : ''}">${view}</main>${nav}` + (S.screen === 'stats' && S.stSheet ? statsSheet() : '') + (S.thanks ? `<div class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="thxT"><div class="modal">
       <div id="thxT" class="thx-text">Дякую тобі за вірність в малому</div>
       <button type="button" class="thx-btn" data-a="thanksClose" aria-label="Амінь">🙏</button>
       <div class="grid2" style="margin-top:20px"><button type="button" class="btn ghost" data-a="thanksClose" style="white-space:nowrap">На головну</button><button type="button" class="btn" data-a="thanksMore" style="white-space:nowrap">+ Внести ще</button></div></div></div>` : '');
@@ -1274,44 +1289,16 @@
   // «Що показати» — компактна сітка у два рядки, першою — «Моя»
   const CAT_IC = { my: ['profile', 'cc-pink'], overview: ['stats', 'cc-teal'], people: ['tree', 'cc-blue'], club: ['club', 'cc-coral'], mg: ['mg', 'cc-purple'], kr: ['kr', 'cc-blue'], known: ['known', 'cc-yellow'], finance: ['finance', 'cc-green'] };
   function statsCats(cats, st) {
-    const L = [{ key: 'my', label: 'Моя' }].concat(cats || []);
-    const cur = st.cat === 'my' ? 'my' : st.loading || !st.data ? st.cat : st.data.cat;
+    const L = cats || [];
+    const cur = st.loading || !st.data ? st.cat : st.data.cat;
     const SHORT = { people: 'Склад', mg: 'МГ', kr: 'КР', finance: 'Фінанси' };
-    return `<div class="cat-grid">${L.map((c) => { const k = CAT_IC[c.key] || ['stats', 'cc-teal']; return `<button type="button" class="cat-t ${k[1]}${c.key === cur ? ' on' : ''}" data-a="statsCat" data-c="${c.key}" title="${esc(c.label)}"><span class="cat-i">${icon(k[0], 15)}</span><span>${esc(SHORT[c.key] || c.label)}</span></button>`; }).join('')}</div>`;
+    return `<div class="st-tabs" role="tablist">${L.map((c) => { const k = CAT_IC[c.key] || ['stats', 'cc-teal']; return `<button type="button" role="tab" aria-selected="${c.key === cur}" class="st-tab ${k[1]}${c.key === cur ? ' on' : ''}" data-a="statsCat" data-c="${c.key}">${icon(k[0], 14)}<span>${esc(SHORT[c.key] || c.label)}</span></button>`; }).join('')}</div>`;
   }
   // «Моя статистика» всередині статистики
   function myStatsSection() {
     const P = S.myStatsP || 'all';
     let h = `<div class="per">${MS_P.map((p) => `<button type="button" class="per-c${p[0] === P ? ' on' : ''}" data-a="msPeriod" data-p="${p[0]}">${p[1]}</button>`).join('')}</div>`;
     return h + (S.myStats ? myStatsBody(S.myStats) : loading());
-  }
-  // регіон / ерія / команда — рядками; кожен рядок гортається вбік, позиція зберігається
-  function statsRows() {
-    const T = pkTree('stats'), P = S.pick.stats;
-    if (!P || T.units.length < 2) return '';
-    const key = P.keys[0], path = [];
-    for (let x = T.by[key]; x; x = T.by[x.parent]) path.unshift(x);
-    const tops = T.kids('');
-    const LBL = { nat: 'Україна', office: 'Офіс', region: 'Регіон', area: 'Ерія', team: 'Команда' };
-    const nm = (u) => (u.level === 'nat' ? 'Уся Україна' : u.level === 'office' ? 'Нац. офіс' : u.name);
-    const rows = [];
-    let opts, sel, i = 0, base = null;
-    if (tops.length === 1) { base = tops[0]; i = 2; opts = T.kids(base.key); sel = path[1] || null; }
-    else {
-      const nat = tops.find((u) => u.level === 'nat');
-      opts = tops.slice();
-      if (nat) { opts = opts.concat(T.kids(nat.key)); }
-      if (nat && path[0] === nat && path[1]) { sel = path[1]; i = 2; } else { sel = path[0]; i = 1; }
-    }
-    let lvl = (opts.find((u) => u.level !== 'nat' && u.level !== 'office') || opts[0] || {}).level;
-    if (opts.length) rows.push({ label: LBL[lvl] || 'Рівень', all: base, opts: opts, sel: sel });
-    let node = sel;
-    while (node && T.kids(node.key).length) {
-      const k = T.kids(node.key), nx = path[i] || null;
-      rows.push({ label: LBL[k[0].level] || '', all: node, opts: k, sel: nx });
-      node = nx; i++;
-    }
-    return `<div class="pk-rows">${rows.map((r, ri) => `<div class="pk-row"><span class="pk-l">${esc(r.label)}</span><div class="pk-s" data-row="${ri}:${esc((r.all || r.opts[0] || {}).key || '')}">${r.all ? `<button type="button" class="pk-c${!r.sel ? ' on' : ''}" data-a="pkRow" data-k="${esc(r.all.key)}">Усі</button>` : ''}${r.opts.map((u) => `<button type="button" class="pk-c${r.sel && r.sel.key === u.key ? ' on' : ''}" data-a="pkRow" data-k="${esc(u.key)}">${esc(nm(u))}</button>`).join('')}</div></div>`).join('')}</div>`;
   }
   // «Огляд»: кожен розділ підряд — головні цифри й міні-графік; натиск відкриває розділ
   function overviewSections(L) {
@@ -1324,37 +1311,157 @@
         ${x.bars.length > 1 && x.bars.some((v) => v) ? `<div class="ov-bars">${x.bars.map((v) => `<i style="height:${Math.max(2, Math.round(v / mx * 28))}px"></i>`).join('')}</div>` : ''}</button>`;
     }).join('');
   }
+  // назва одиниці в «хлібних крихтах»
+  const stUnitName = (u) => (u.level === 'nat' ? 'Україна' : u.level === 'office' ? 'Нац. офіс' : u.name);
+  function stPathKeys(T, key) { const out = []; for (let x = T.by[key]; x; x = T.by[x.parent]) out.unshift(x); return out; }
+  const PER_L = { week: 'Цей тиждень', month: 'Цей місяць', prev: 'Минулий місяць', year: 'Навч. рік (вер–сер)' };
+  function stPeriodLabel(o) {
+    if (o.period === 'season') return seasonRange(o.season || curSeason()).label;
+    if (o.period === 'custom') return o.from && o.to ? fmtDay(o.from) + ' – ' + fmtDay(o.to) : 'Свій період';
+    return PER_L[o.period] || 'Цей місяць';
+  }
+  // липка панель: де я (крихти) + період + оновити
+  function statsBar() {
+    const st = S.stats, P = S.pick.stats, T = pkTree('stats');
+    const can = P && T.units.length > 1;
+    let crumbs = '';
+    if (P && P.keys.length > 1) crumbs = `<button type="button" class="crumb on" data-a="stSheet" data-v="scope">⚖️ Порівняння · ${P.keys.length} ▾</button>`;
+    else if (P && P.keys[0] && T.by[P.keys[0]]) {
+      const path = stPathKeys(T, P.keys[0]);
+      crumbs = path.map((u, i) => { const last = i === path.length - 1;
+        return (i ? '<span class="crumb-sep">›</span>' : '') + (last ? `<button type="button" class="crumb on" ${can ? 'data-a="stSheet" data-v="scope"' : 'disabled'}>${esc(stUnitName(u))}${can ? ' ▾' : ''}</button>`
+          : `<button type="button" class="crumb" data-a="statsDrill" data-k="${esc(u.key)}">${esc(stUnitName(u))}</button>`); }).join('');
+    }
+    const at = (st.at || '').replace('оновлено о ', '');
+    return `<div class="st-bar"><div class="crumbs" id="stCrumbs">${crumbs}</div>
+      <div class="row" style="gap:6px"><button type="button" class="per-chip" data-a="stSheet" data-v="per">📅 ${esc(stPeriodLabel(st))} ▾</button><span class="grow"></span>
+      <button type="button" class="link-btn xs" data-a="statsReload" aria-label="Оновити">${st.loading ? 'оновлюю…' : '↻' + (at ? ' ' + esc(at) : '')}</button></div></div>`;
+  }
+  // шторка: вибір одиниці (дерево, пошук, останні, порівняння) або періоду
+  function statsSheet() {
+    const Q = S.stSheet;
+    if (!Q) return '';
+    let body = '';
+    if (Q.v === 'per') {
+      body = `<h2>Період</h2>${periodBar(S.stats, 'stats')}`;
+    } else {
+      const T = pkTree('stats'), P = S.pick.stats || { keys: [] };
+      const cmp = !!Q.cmp, sel = Q.sel || [];
+      const cur = P.keys.length === 1 ? P.keys[0] : '';
+      const curPath = cur ? stPathKeys(T, cur).map((u) => u.key) : [];
+      const open = Q.open || {};
+      const rows = [];
+      const walk = (k, depth) => T.kids(k).forEach((u) => {
+        const kids = T.kids(u.key);
+        const isTeam = u.level === 'team';
+        const parentU = T.by[u.parent];
+        const hide = isTeam && parentU && parentU.level === 'area' && !open[parentU.key] && curPath.indexOf(parentU.key) < 0;
+        const on = cmp ? sel.indexOf(u.key) >= 0 : u.key === cur;
+        rows.push(`<div class="tr-row${hide ? ' hidden' : ''}" data-q="${esc(stUnitName(u).toLowerCase())}" ${isTeam && parentU ? `data-par="${esc(parentU.key)}"` : ''} style="padding-left:${depth * 16}px">
+          <button type="button" class="tr-pick${on ? ' on' : ''}" data-a="${cmp ? 'stCmpT' : 'stPick'}" data-k="${esc(u.key)}">${cmp ? `<span class="ckb">${on ? '☑' : '☐'}</span>` : ''}<span class="tr-lv">${esc({ nat: '🇺🇦', office: '🏢', region: 'Регіон', area: 'Ерія', team: '' }[u.level] || '')}</span>${esc(stUnitName(u))}</button>
+          ${u.level === 'area' && kids.length ? `<button type="button" class="tr-open" data-a="stSheetOpen" data-k="${esc(u.key)}" aria-label="Команди">${kids.length} ${open[u.key] || curPath.indexOf(u.key) >= 0 ? '▴' : '▾'}</button>` : ''}</div>`);
+        walk(u.key, depth + 1);
+      });
+      walk('', 0);
+      const rec = (LS.get('stRecent') || []).filter((k) => T.by[k] && k !== cur).slice(0, 4);
+      body = `<div class="row between"><h2>Що показати</h2><div class="seg" style="max-width:220px"><button type="button" class="${cmp ? '' : 'on'}" aria-selected="${!cmp}" data-a="stCmpMode" data-v="0">Одне</button><button type="button" class="${cmp ? 'on' : ''}" aria-selected="${cmp}" data-a="stCmpMode" data-v="1">Порівняти</button></div></div>
+        ${cmp ? '<div class="xs muted">Відміть 2–4 ерії чи команди — покажу їх поруч</div>' : ''}
+        <input class="in" type="search" placeholder="Знайти ерію чи команду" data-live="stSheetFind" style="min-height:42px">
+        ${!cmp && rec.length ? `<div class="xs muted">Нещодавно</div><div class="row wrap" style="gap:6px">${rec.map((k) => `<button type="button" class="pk-c" data-a="stPick" data-k="${esc(k)}">${esc(stUnitName(T.by[k]))}</button>`).join('')}</div>` : ''}
+        <div class="tr-list" id="stTree">${rows.join('')}</div>
+        ${cmp ? `<button type="button" class="btn" data-a="stCmpGo"${sel.length < 2 ? ' disabled' : ''}>Порівняти${sel.length ? ' (' + sel.length + ')' : ''}</button>` : ''}`;
+    }
+    return `<div class="sheet-wrap" role="dialog" aria-modal="true"><div class="sheet-bg" data-a="stSheetClose"></div><div class="sheet col" style="gap:10px"><div class="sheet-grip"></div>${body}</div></div>`;
+  }
+  // «на що звернути увагу»
+  function alertsCard(L) {
+    const IC = { noreport: '📭', noclub: '⏸', drop: '📉' };
+    const all = S.stats.alAll, shown = all ? L : L.slice(0, 4);
+    return `<div class="card col alert-card" style="gap:4px"><h2>⚠️ На що звернути увагу · ${L.length}</h2>
+      ${shown.map((x) => `<button type="button" class="al-row" ${x.drill ? `data-a="statsDrill" data-k="${esc(x.drill)}"` : 'disabled'}><span>${IC[x.kind] || '•'}</span><span class="grow"><b>${esc(x.team)}</b><span class="xs muted" style="display:block">${esc(x.text)}</span></span>${x.drill ? '<span class="muted">›</span>' : ''}</button>`).join('')}
+      ${L.length > 4 ? `<button type="button" class="link-btn" data-a="stAlAll">${all ? 'Згорнути' : 'Показати всі (' + L.length + ')'}</button>` : ''}</div>`;
+  }
+  // цифри з динамікою
+  const fmtDelta = (v) => (Math.abs(v) % 1 ? String(Math.abs(Math.round(v * 10) / 10)).replace('.', ',') : nf(Math.abs(v)));
+  function kpisHtml(d) {
+    const dl = (k) => {
+      if (k.d == null) return '';
+      const neutral = /Витрачено/.test(k.l);
+      const cls = !k.d ? 'flat' : neutral ? 'flat' : k.d > 0 ? 'up' : 'down';
+      return `<span class="kd ${cls}" title="було: ${esc(k.p)}">${!k.d ? '= як було' : (k.d > 0 ? '▲ +' : '▼ −') + fmtDelta(k.d)}</span>`;
+    };
+    return `<div class="kpis">${d.kpis.map((k) => `<div class="card kpi"><div class="v">${esc(k.v)}</div><div class="l">${esc(k.l)}</div>${dl(k)}</div>`).join('')}</div>`
+      + (d.cmpLabel && d.kpis.some((k) => k.d != null) ? `<div class="xs muted" style="margin-top:-4px">▲▼ — ${esc(d.cmpLabel)}</div>` : '');
+  }
+  // один графік замість двох: перемикач «сума / середнє», «динаміка / ролі»
+  function chartCard(d) {
+    const st = S.stats, bars = d.chart.bars || [];
+    const opts = [];
+    if (d.cat === 'people') { if (d.trend && d.trend.points.length) opts.push(['trend', 'Динаміка']); opts.push(['bars', 'Ролі']); }
+    else if (d.cat === 'known') { if (d.trend && d.trend.points.length) opts.push(['trend', 'Усього']); opts.push(['bars', 'Нові']); }
+    else { opts.push(['bars', 'Сума']); if (bars.some((b) => b.n)) opts.push(['avg', d.cat === 'mg' ? 'Середнє на зустріч' : 'Середнє на клуб']); }
+    const v = opts.some((o) => o[0] === st.chartV) ? st.chartV : opts[0][0];
+    const tabs = opts.length > 1 ? `<div class="per" style="margin:2px 0 8px">${opts.map((o) => `<button type="button" class="per-c${o[0] === v ? ' on' : ''}" data-a="stChartV" data-v="${o[0]}">${o[1]}</button>`).join('')}</div>` : '';
+    if (v === 'trend') return trendCard(d.trend, tabs);
+    const vals = bars.map((x) => (v === 'avg' ? (x.n ? x.v / x.n : 0) : x.v));
+    const max = Math.max.apply(null, vals.concat([1]));
+    const short = (x) => v === 'avg' || d.cat === 'kr' ? df(x) : x >= 10000 ? Math.round(x / 1000) + 'k' : x >= 1000 ? df(x / 1000) + 'k' : nf(x);
+    const clickable = !!d.club && (d.cat === 'club' || d.cat === 'overview');
+    return `<div class="card"><h2>${esc(v === 'avg' ? (d.cat === 'mg' ? 'Учасників на одній зустрічі' : 'Підлітків на одному клубі') : d.chart.title)}</h2><div class="small muted" style="margin-bottom:6px">${esc(d.chart.sub)}${clickable ? ' · натисни на стовпчик, щоб відкрити звіт' : ''}</div>${tabs}
+      <div class="chart">${bars.map((x, i) => `<div class="bar${i === bars.length - 1 ? ' last' : ''}${clickable && x.wk && x.v ? ' tap' : ''}"${clickable && x.wk && x.v ? ` data-a="stBar" data-w="${esc(x.wk)}"` : ''}><span>${vals[i] ? short(vals[i]) : ''}</span><i style="height:${Math.max(2, Math.round(vals[i] / max * 118))}px"></i></div>`).join('')}</div>
+      <div class="chart-labels">${bars.map((x) => `<span>${esc(x.label)}</span>`).join('')}</div></div>`;
+  }
+  // міні-графік у рядку
+  function sparkSvg(a, color) {
+    if (!a || a.length < 2) return '';
+    const mx = Math.max.apply(null, a.concat([1])), W = 56, H = 18;
+    const pts = a.map((v, i) => (i * W / (a.length - 1)).toFixed(1) + ',' + (H - 2 - (v / mx) * (H - 4)).toFixed(1)).join(' ');
+    return `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  }
+  // порівняння вибраних поруч: таблиця цифр + лінії на одному графіку
+  const CMP_COL = ['#ff6b5a', '#14a394', '#5b7cfa', '#b45cf0'];
+  function compareBlock(d) {
+    const C = d.compare, st = S.stats;
+    const hasAvg = C.some((x) => x.avg.some((v) => v));
+    const v = st.chartV === 'avg' && hasAvg ? 'avg' : 'bars';
+    let h = `<div class="card col" style="gap:8px"><h2>Порівняння</h2><div class="cmp-tab"><table><thead><tr><th></th>${C.map((x, i) => `<th><span class="dot" style="background:${CMP_COL[i]}"></span>${esc(x.name)}</th>`).join('')}</tr></thead><tbody>
+      ${C[0].kpis.map((k, ri) => { const nums = C.map((x) => kpiN(x.kpis[ri] && x.kpis[ri].v)); const best = Math.max.apply(null, nums.map((n) => (n == null ? -Infinity : n)));
+        return `<tr><td>${esc(k.l)}</td>${C.map((x, i) => `<td class="${nums[i] != null && nums[i] === best && C.length > 1 ? 'b' : ''}">${esc(x.kpis[ri] ? x.kpis[ri].v : '—')}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div></div>`;
+    const labels = (d.chart.bars || []).map((b) => b.label), n = labels.length;
+    if (n > 1) {
+      const series = C.map((x) => (v === 'avg' ? x.avg : x.bars));
+      const W = 320, H = 160, L = 10, R = 10, T = 12, B = 22;
+      const mx = Math.max.apply(null, [].concat.apply([1], series));
+      const X = (i) => L + (W - L - R) * i / (n - 1), Y = (val) => T + (H - T - B) * (1 - val / mx);
+      const step = Math.max(1, Math.ceil(n / 6));
+      h += `<div class="card"><h2>${v === 'avg' ? 'Середнє на подію' : esc(d.chart.title)}</h2>${hasAvg ? `<div class="per" style="margin:4px 0 6px">${[['bars', 'Сума'], ['avg', 'Середнє']].map((o) => `<button type="button" class="per-c${o[0] === v ? ' on' : ''}" data-a="stChartV" data-v="${o[0]}">${o[1]}</button>`).join('')}</div>` : ''}
+        <svg viewBox="0 0 ${W} ${H}" class="tr-svg">${[0, 0.5, 1].map((f) => `<line x1="${L}" x2="${W - R}" y1="${T + (H - T - B) * f}" y2="${T + (H - T - B) * f}" class="tr-grid"/>`).join('')}
+        ${series.map((sr, si) => `<polyline points="${sr.map((val, i) => X(i).toFixed(1) + ',' + Y(val).toFixed(1)).join(' ')}" fill="none" stroke="${CMP_COL[si]}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
+        ${labels.map((lb, i) => (i % step === 0 || i === n - 1) ? `<text x="${X(i).toFixed(1)}" y="${H - 5}" class="tr-l" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${esc(lb)}</text>` : '').join('')}</svg>
+        <div class="row wrap" style="gap:10px;margin-top:6px">${C.map((x, i) => `<span class="xs"><span class="dot" style="background:${CMP_COL[i]}"></span>${esc(x.name)}</span>`).join('')}</div></div>`;
+    }
+    return h;
+  }
+  const kpiN = (v) => { const t = String(v == null ? '' : v).replace(/[\s\u00a0\u202f₴]/g, '').replace(',', '.'); return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null; };
   VIEWS.stats = function () {
     const st = S.stats, d = st.data;
-    const pathSub = !d ? '' : d.scope.level === 'multi' ? d.scope.label : d.path && d.path.length > 1 ? d.path.slice(0, -1).map((p) => p.label).join(' › ') : '';
-    let h = header('Статистика', pathSub);
-    const my = st.cat === 'my';
-    // вибір: регіон / ерія / команда — окремими рядками
-    if (!my) h += statsRows();
-    if (my) h += statsCats(d ? d.cats : [], st) + myStatsSection();
-    if (my) return h;
+    if (st.cat === 'my') st.cat = 'overview';
+    let h = header('Статистика', '');
+    h += statsBar();
     if (!d) return h + loading();
-    // що показати — окремі плитки з іконками (інший вигляд, ніж вибір регіону / ерії / команди)
     h += statsCats(d.cats, st);
-    h += periodBar(st, 'stats');
-    // за кого зараз показано статистику
-    { const LV = { region: 'Регіон ', area: 'Ерія ', team: 'Команда ' }; const sc = d.scope || {}; const pth = d.path || [];
-      const main = sc.level === 'nat' ? 'Уся Україна' : sc.level === 'multi' ? sc.label : sc.level === 'office' ? 'Національний офіс' : (LV[sc.level] || '') + (pth.length ? pth[pth.length - 1].label : sc.name || '');
-      const up = sc.level === 'multi' || sc.level === 'nat' || sc.level === 'office' ? '' : pth.slice(0, -1).map((p) => p.label).join(' › ');
-      h += `<div class="stat-who">📍 Показано: <b>${esc(main)}</b>${up ? `<span class="xs muted"> · ${esc(up)}</span>` : ''}</div>`; }
-    h += `<div class="xs muted">${st.loading ? 'Оновлюю…' : 'Дані живі: оновлюються одразу після внесення' + (st.at ? ' · ' + st.at : '')} · <button type="button" class="link-btn xs" data-a="statsReload">↻ оновити</button>${d.cat === 'known' ? '<br>Знані «Без команди» рахуються на рівні ерії чи регіону того, хто вніс.' : ''}</div>`;
-    h += `<div class="kpis">${d.kpis.map((k) => `<div class="card kpi"><div class="v">${esc(k.v)}</div><div class="l">${esc(k.l)}</div></div>`).join('')}</div>`;
-    if (d.cat === 'overview' && (d.sections || []).length) h += overviewSections(d.sections);
-
-    if (d.trend && d.trend.points.length) h += trendCard(d.trend);
-    const bars = d.chart.bars, max = Math.max.apply(null, bars.map((x) => x.v).concat([1]));
-    const short = (v) => d.cat === 'kr' ? df(v) : v >= 10000 ? Math.round(v / 1000) + 'k' : v >= 1000 ? df(v / 1000) + 'k' : nf(v);
-    h += `<div class="card"><h2>${esc(d.chart.title)}</h2><div class="small muted" style="margin-bottom:12px">${esc(d.chart.sub)}</div>
-      <div class="chart">${bars.map((x, i) => `<div class="bar${i === bars.length - 1 ? ' last' : ''}"><span>${x.v ? short(x.v) : ''}</span><i style="height:${Math.max(2, Math.round(x.v / max * 118))}px"></i></div>`).join('')}</div>
-      <div class="chart-labels">${bars.map((x) => `<span>${esc(x.label)}</span>`).join('')}</div></div>`;
+    if (d.compare) h += compareBlock(d);
+    else {
+      if ((d.alerts || []).length) h += alertsCard(d.alerts);
+      h += kpisHtml(d);
+      if (d.cat === 'known') h += '<div class="xs muted">Знані «Без команди» рахуються на рівні ерії чи регіону того, хто вніс.</div>';
+      if (d.cat === 'overview' && (d.sections || []).length) h += overviewSections(d.sections);
+      h += chartCard(d);
+      if (d.club) h += clubHistory(d.club);
+    }
     // розбивка — головний спосіб навігації вниз
     const b = d.breakdown;
-    if (b.rows.length) {
+    if (b.rows.length && !d.compare) {
       let rows = b.rows.slice();
       const sort = st.sort === 'name' ? 'name' : 'value';
       if (sort === 'name') rows.sort((x, y) => x.name.localeCompare(y.name));
@@ -1371,7 +1478,7 @@
           const lag = r.total != null && r.done < r.total;
           return `<button type="button" class="brk" data-q="${esc(r.name.toLowerCase())}" ${r.drill ? `data-a="statsDrill" data-k="${esc(r.drill)}"` : 'disabled style="cursor:default;opacity:1"'}>
             <span class="row between" style="width:100%;gap:8px"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.name)}${r.drill ? ' <span class="muted">›</span>' : ''}</span>
-            ${r.total != null ? `<span class="tag ${lag ? 'warn' : 'ok'}" style="flex:0 0 auto">здали ${r.done}/${r.total}</span>` : ''}<span class="b" style="flex:0 0 auto;min-width:44px;text-align:right">${esc(r.text)}</span></span>
+            ${r.total != null ? `<span class="tag ${lag ? 'warn' : 'ok'}" style="flex:0 0 auto">здали ${r.done}/${r.total}</span>` : ''}${r.spark ? sparkSvg(r.spark, COL[i % 6]) : ''}<span class="b" style="flex:0 0 auto;min-width:44px;text-align:right">${esc(r.text)}</span></span>
             <span class="track" style="width:100%"><i style="width:${Math.round(r.value / rmax * 100)}%;background:${COL[i % 6]};border-radius:4px"></i></span>
             ${r.last != null ? `<span class="xs ${r.last ? 'muted' : ''}" style="align-self:flex-start${r.last ? '' : ';color:var(--accent-text)'}">${r.last ? 'останній звіт за клуб: ' + esc(fmtDay(r.last)) + (r.lastNone ? ' (не було)' : '') : 'звітів за клуб ще не було'}</span>` : ''}</button>`;
         }).join('')}</div>
@@ -1396,7 +1503,6 @@
         <div class="small muted">Відмітили «не було»: ${rep.none}</div>
         ${d.canNudge && rep.missing.length ? `<button type="button" class="btn sec2 sm" data-a="nudge" data-type="${rep.type}">Нагадати їм у Telegram</button>` : ''}</div>`;
     }
-    if (d.club) h += clubHistory(d.club);
     if ((d.recent || []).length) h += recentCard(d.recent);
     return h;
   };
@@ -1420,6 +1526,7 @@
       ${list.length > 5 ? `<button type="button" class="link-btn" data-a="recentMore">${S.stats.recentAll ? 'Згорнути' : 'Показати ще (' + (list.length - 5) + ')'}</button>` : ''}</div>`;
   }
   // історія звітів за клуб однієї команди (внизу статистики) + «змінити»
+  const wkOf = (ds) => { const x = new Date(String(ds).slice(0, 10) + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() - (x.getUTCDay() + 6) % 7); return x.toISOString().slice(0, 10); };
   function clubHistory(cl) {
     const E = S.stats.clubEdit;
     let h = `<div class="card col" style="gap:6px"><div class="row between"><h2>Історія звітів за клуб</h2><span class="xs muted">${cl.history.length}</span></div>
@@ -1439,7 +1546,7 @@
           <div class="grid2"><button type="button" class="btn ghost sm" data-a="clubEditCancel">Скасувати</button><button type="button" class="btn sm" data-a="clubEditSave">Зберегти</button></div>
           <button type="button" class="link-btn danger-t" data-a="clubDelete" data-id="${esc(r.id)}">🗑 Видалити цей звіт</button></div>`;
       }
-      return `<div class="ch-row"><div class="row between" style="gap:8px"><span class="b">${esc(fmtDay(r.date))}${r.week ? ' <span class="xs muted">· підсумок тижня</span>' : ''}</span>
+      return `<div class="ch-row${S.stats.histHi && wkOf(r.date) === S.stats.histHi ? ' hi' : ''}"><div class="row between" style="gap:8px"><span class="b">${esc(fmtDay(r.date))}${r.week ? ' <span class="xs muted">· підсумок тижня</span>' : ''}</span>
           ${cl.canEdit ? `<button type="button" class="link-btn" data-a="clubEditOpen" data-id="${esc(r.id)}">змінити</button>` : ''}</div>
         ${r.none ? '<div class="small muted">Клубу не було</div>' : `<div class="row" style="gap:14px;flex-wrap:wrap">${n('підлітків', r.teens)}${n('нових', r.newT)}${n('лідерів', r.leaders)}${cl.capernaum || r.parents ? n('батьків', r.parents) : ''}</div>`}
         ${r.note ? `<div class="xs muted">${esc(r.note)}</div>` : ''}<div class="xs muted">вніс(ла): ${esc(r.author || '—')}</div></div>`;
@@ -3495,8 +3602,37 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.statsScope = (d, el) => { S.stats.scope = el.value; loadStats(); };
   A.recentT = (d) => { S.stats.recentT = d.v; S.stats.recentAll = false; const y = window.scrollY; render(); window.scrollTo(0, y); };
   A.statsCat = (d) => {
-    if (d.c === 'my') { S.stats.cat = 'my'; render(); loadMyStats(); return; }
-    S.stats.cat = d.c; loadStats();
+    if (d.c === 'my') return go('mystats');
+    S.stats.cat = d.c; S.stats.chartV = ''; S.stats.histHi = ''; loadStats();
+  };
+  A.stSheet = (d) => { S.stSheet = { v: d.v, open: {}, cmp: d.v === 'scope' && S.pick.stats && S.pick.stats.keys.length > 1, sel: S.pick.stats && S.pick.stats.keys.length > 1 ? S.pick.stats.keys.slice() : [] }; render(); };
+  A.stSheetClose = () => { S.stSheet = null; render(); };
+  A.stSheetOpen = (d) => { const o = S.stSheet.open; o[d.k] = !o[d.k]; const y = (document.querySelector('.sheet') || {}).scrollTop; render(); const sh = document.querySelector('.sheet'); if (sh && y) sh.scrollTop = y; };
+  A.stSheetFind = (d, el) => {
+    const q = el.value.trim().toLowerCase(), open = (S.stSheet && S.stSheet.open) || {};
+    document.querySelectorAll('#stTree .tr-row').forEach((x) => {
+      if (q) x.classList.toggle('hidden', x.dataset.q.indexOf(q) < 0);
+      else x.classList.toggle('hidden', !!x.dataset.par && !open[x.dataset.par] && !x.querySelector('.tr-pick.on'));
+    });
+  };
+  A.stPick = (d) => { S.stSheet = null; setPick('stats', d.k); S.stats.showAll = false; S.stats.showMiss = false; S.stats.histHi = ''; loadStats(); window.scrollTo(0, 0); };
+  A.stCmpMode = (d) => { S.stSheet.cmp = d.v === '1'; if (S.stSheet.cmp && !S.stSheet.sel.length && S.pick.stats.keys.length === 1) S.stSheet.sel = S.pick.stats.keys.slice(); render(); };
+  A.stCmpT = (d) => {
+    const L = S.stSheet.sel, i = L.indexOf(d.k);
+    if (i >= 0) L.splice(i, 1); else { if (L.length >= 4) return toast('Можна порівняти до 4'); L.push(d.k); }
+    const y = (document.querySelector('.sheet') || {}).scrollTop; render(); const sh = document.querySelector('.sheet'); if (sh && y) sh.scrollTop = y;
+  };
+  A.stCmpGo = () => { const L = S.stSheet.sel; if (L.length < 2) return; S.stSheet = null; makePick('stats', L, true); S.stats.histHi = ''; loadStats(); window.scrollTo(0, 0); };
+  A.stAlAll = () => { S.stats.alAll = !S.stats.alAll; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.stChartV = (d) => { S.stats.chartV = d.v; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  A.stBar = (d) => {
+    S.stats.histHi = d.w;
+    const H = (S.stats.data && S.stats.data.club && S.stats.data.club.history) || [];
+    const idx = H.findIndex((r) => wkOf(r.date) === d.w);
+    if (idx >= 5) S.stats.histAll = true;
+    render();
+    const el = document.querySelector('.ch-row.hi');
+    if (el) { if (el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } else toast('Звіту за цей тиждень в історії немає');
   };
   // вибір у рядках регіон / ерія / команда
   A.pkRow = (d) => { setPick('stats', d.k); onPick('stats'); };
@@ -3509,16 +3645,18 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       const t = new Date(); if (!o.to) o.to = ymd(t);
       if (!o.from) o.from = (t.getMonth() >= 8 ? t.getFullYear() : t.getFullYear() - 1) + '-09-01';
     }
+    if (d.s !== 'dirs' && d.p !== 'custom' && d.p !== 'season') S.stSheet = null;
     if (d.s === 'dirs') loadDirs(); else loadStats();
   };
-  A.statsSeason = (d) => { const o = d.s === 'dirs' ? S.dirs : S.stats; o.season = d.v; if (d.s === 'dirs') loadDirs(); else loadStats(); };
+  A.statsSeason = (d) => { const o = d.s === 'dirs' ? S.dirs : S.stats; o.season = d.v; if (d.s === 'dirs') loadDirs(); else { S.stSheet = null; loadStats(); } };
   A.periodApply = (d) => {
     const o = d.s === 'dirs' ? S.dirs : S.stats;
     if (!o.from || !o.to) return toast('Вкажи обидві дати');
     if (o.from > o.to) { const x = o.from; o.from = o.to; o.to = x; }
+    if (d.s !== 'dirs') S.stSheet = null;
     if (d.s === 'dirs') loadDirs(); else loadStats();
   };
-  A.statsDrill = (d) => { setPick('stats', d.k); S.stats.find = false; S.stats.showAll = false; S.stats.showMiss = false; loadStats(); window.scrollTo(0, 0); };
+  A.statsDrill = (d) => { S.stSheet = null; S.stats.histHi = ''; setPick('stats', d.k); S.stats.find = false; S.stats.showAll = false; S.stats.showMiss = false; loadStats(); window.scrollTo(0, 0); };
   A.statsFindToggle = () => { S.stats.find = !S.stats.find; render(); const i = document.getElementById('statsFindIn'); if (i) i.focus(); };
   A.statsFind = (d, el) => { const q = el.value.trim().toLowerCase(); document.querySelectorAll('#statsFindList [data-q]').forEach((x) => x.classList.toggle('hidden', !!q && x.dataset.q.indexOf(q) < 0)); };
   A.statsRowFind = (d, el) => {

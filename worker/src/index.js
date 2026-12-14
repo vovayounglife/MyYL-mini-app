@@ -3533,6 +3533,26 @@ API.stats = function (c0, d) {
   const cats = statCats_(c, scope);
   const cat = cats.some((x) => x.key === d.cat) ? d.cat : cats[0].key;
   const out = computeStats_(c, scope, cat, d.period || 'month', cats, scopes, customRange_(d));
+  // порівняння з попереднім періодом — біля кожної цифри (для потокових розділів)
+  if (['overview', 'club', 'mg', 'kr', 'finance'].indexOf(cat) >= 0) {
+    const pr = prevRange_(customRange_(d));
+    const prev = computeStats_(c, scope, cat, 'custom', cats, scopes, pr);
+    out.cmpLabel = pr.label;
+    out.kpis.forEach((k, i) => {
+      const a = kpiNum_(k.v), b = prev.kpis[i] ? kpiNum_(prev.kpis[i].v) : null;
+      if (a == null || b == null || prev.kpis[i].l !== k.l) return;
+      k.p = prev.kpis[i].v; k.d = Math.round((a - b) * 10) / 10;
+    });
+  }
+  // «на що звернути увагу» — для ерії, регіону, України, вибраних
+  if (scope.level !== 'team' && (cat === 'overview' || cat === 'club') && cats.some((x) => x.key === 'club') && !(c.officeView && scope.level === 'nat')) out.alerts = statAlerts_(scope, scopes);
+  // порівняння вибраних (2–4) поруч
+  if (scope.level === 'multi' && scope.members.length <= 4) {
+    out.compare = scope.members.map((m) => {
+      const o = computeStats_(c, m, cat, d.period || 'month', cats, scopes, customRange_(d));
+      return { key: m.key, name: m.level === 'area' ? 'Ерія ' + m.name : m.level === 'nat' ? 'Україна' : m.name, kpis: o.kpis.slice(0, 5), bars: (o.chart.bars || []).map((b) => b.v), avg: (o.chart.bars || []).map((b) => (b.n ? Math.round(b.v / b.n * 10) / 10 : 0)) };
+    });
+  }
   // «Огляд»: коротко по кожному розділу підряд — для вибраних команд і періоду
   if (cat === 'overview') {
     out.sections = cats.filter((x) => x.key !== 'overview').map((x) => {
@@ -3982,10 +4002,67 @@ function customRange_(d) {
 }
 function statsFromWeek(period, d) {
   const cr = customRange_(Object.assign({ period: period }, d || {}));
-  if (cr) return weekKey_(cr.from);
   const nowWk = weekKey_(new Date());
-  const weeks = period === 'year' ? 53 : period === 'q' ? 13 : 8;
-  return addDaysKey_(nowWk, -7 * weeks);
+  // + попередній період (для порівняння) і 9 тижнів для «на що звернути увагу»
+  const pr = prevRange_(cr);
+  let w = cr ? weekKey_(cr.from) : addDaysKey_(nowWk, -7 * (period === 'year' ? 53 : period === 'q' ? 13 : 8));
+  [weekKey_(pr.from), addDaysKey_(nowWk, -7 * 9)].forEach((x) => { if (x < w) w = x; });
+  return w;
+}
+// попередній період для порівняння: тиждень → минулий тиждень (ті самі дні); місяць від 1-го → ті самі дні минулого місяця;
+// довгий період (> 60 днів) → те саме торік; інакше — стільки ж днів перед ним
+function prevRange_(cr) {
+  const today = kyivDay(new Date());
+  if (!cr) { const wk = weekKey_(today); return { from: addDaysKey_(wk, -7), to: addDaysKey_(today, -7), days: dayDiff_(wk, today) + 1, label: 'до минулого тижня' }; }
+  const yr = (k) => { const y = Number(k.slice(0, 4)) - 1; let x = y + k.slice(4); if (x.slice(5) === '02-29') x = y + '-02-28'; return x; };
+  if (cr.days > 60) return { from: yr(cr.from), to: yr(cr.to), days: cr.days, label: 'до того ж періоду торік' };
+  if (cr.from.slice(8) === '01' && cr.from.slice(0, 7) === cr.to.slice(0, 7)) {
+    const pm = addDaysKey_(cr.from, -1); // останній день минулого місяця
+    const to = pm.slice(0, 8) + (cr.to.slice(8) < pm.slice(8) ? cr.to.slice(8) : pm.slice(8));
+    return { from: pm.slice(0, 8) + '01', to: to, days: dayDiff_(pm.slice(0, 8) + '01', to) + 1, label: 'до тих самих днів минулого місяця' };
+  }
+  return { from: addDaysKey_(cr.from, -cr.days), to: addDaysKey_(cr.from, -1), days: cr.days, label: 'до попередніх ' + cr.days + ' дн.' };
+}
+const kpiNum_ = (v) => { const t = String(v).replace(/[\s\u00a0\u202f₴]/g, '').replace(',', '.'); return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null; };
+// «на що звернути увагу»: команди без звітів 2+ тижні, без клубу 3+ тижні, падіння відвідуваності на 30%+
+function statAlerts_(scope, scopes) {
+  const st = loadStruct_();
+  const ids = scopeTeamIds_(scope);
+  const set = {}; ids.forEach((id) => { set[id] = true; });
+  const today = kyivDay(new Date()), nowWk = weekKey_(today);
+  const keys = {}; scopes.forEach((s) => { keys[s.key] = true; });
+  const by = {};
+  loadLog_().filter((r) => r.type === 'club' && set[r.teamId]).forEach((r) => { (by[r.teamId] = by[r.teamId] || []).push(r); });
+  const last = lastClubs_();
+  const out = [];
+  const fd = (k) => k.slice(8, 10) + '.' + k.slice(5, 7);
+  ids.forEach((id) => {
+    const rs = by[id] || [];
+    const t = st.team[id]; if (!t) return;
+    if (String(t.created || '').slice(0, 10) > addDaysKey_(today, -21)) return; // нова команда — ще розганяється
+    const ev = rs.filter((r) => r.mode !== MODE.none).map((r) => r.date).sort();
+    let lastEv = ev.length ? ev[ev.length - 1] : '';
+    if (!lastEv && last[id] && last[id].mode !== MODE.none) lastEv = last[id].date;
+    const any = rs.filter((r) => r.week >= addDaysKey_(nowWk, -14)).length;
+    const item = { teamId: id, team: t.name, drill: keys['t:' + id] ? 't:' + id : '' };
+    if (!any && rs.length + (last[id] ? 1 : 0)) {
+      const lr = rs.map((r) => r.date).concat(last[id] ? [last[id].date] : []).sort().pop();
+      out.push(Object.assign(item, { kind: 'noreport', text: 'не здає звіти 2+ тижні · останній ' + fd(lr), w: 3 })); return;
+    }
+    if (lastEv && lastEv < addDaysKey_(today, -21)) {
+      out.push(Object.assign(item, { kind: 'noclub', text: 'клубу не було ' + Math.floor(dayDiff_(lastEv, today) / 7) + ' тиж. · останній ' + fd(lastEv), w: 2 })); return;
+    }
+    const a = rs.filter((r) => r.mode !== MODE.none && r.date > addDaysKey_(today, -28));
+    const b = rs.filter((r) => r.mode !== MODE.none && r.date <= addDaysKey_(today, -28) && r.date > addDaysKey_(today, -56));
+    if (a.length >= 2 && b.length >= 2) {
+      const av = a.reduce((x, r) => x + (Number(r.count) || 0), 0) / a.length, bv = b.reduce((x, r) => x + (Number(r.count) || 0), 0) / b.length;
+      if (bv >= 3 && av <= bv * 0.7) {
+        const df = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
+        out.push(Object.assign(item, { kind: 'drop', text: 'відвідуваність ↓' + Math.round((1 - av / bv) * 100) + '% · ' + df(bv) + ' → ' + df(av) + ' на клубі', w: 1 }));
+      }
+    }
+  });
+  return out.sort((x, y) => y.w - x.w || x.team.localeCompare(y.team)).map((x) => { delete x.w; return x; });
 }
 
 function allowedScopes_(c, opt) {
@@ -4166,6 +4243,9 @@ function computeStats_(c, scope, cat, period, cats, scopes, cr) {
   const titles = { people: 'Ролі в командах', overview: 'Підлітки на клубах', club: 'Підлітки на клубах', mg: 'Учасники малих груп', kr: 'Години контактної роботи', known: 'Нові знані по імені', finance: 'Надходження, ₴' };
   const buckets = [];
   const byKey = {};
+  // скільки подій у стовпчику — для «середнє на клуб / зустріч»
+  const evType = cat === 'mg' ? 'mg' : cat === 'club' || cat === 'overview' ? 'club' : '';
+  const isEv = (r) => !!evType && r.type === evType && ok(r) && (Number(r.count) || 0) > 0;
   if (byMonth) {
     const ML = ['січ', 'лют', 'бер', 'кві', 'тра', 'чер', 'лип', 'сер', 'вер', 'жов', 'лис', 'гру'];
     const cur = cr ? cr.to : kyivDay(new Date());
@@ -4179,10 +4259,10 @@ function computeStats_(c, scope, cat, period, cats, scopes, cr) {
       m--; if (!m) { m = 12; y--; }
     }
     tmp.forEach((b) => { buckets.push(b); byKey[b.key] = b; });
-    rows.forEach((r) => { const b = byKey[String(r.date).slice(0, 7)]; if (b) b.v += Number(metric(r)) || 0; });
+    rows.forEach((r) => { const b = byKey[String(r.date).slice(0, 7)]; if (b) { b.v += Number(metric(r)) || 0; if (isEv(r)) b.n = (b.n || 0) + 1; } });
   } else {
     for (let k = chartStart; k <= chartEnd; k = addDaysKey_(k, 7)) { const b = { key: k, label: k.slice(8, 10) + '.' + k.slice(5, 7), v: 0 }; buckets.push(b); byKey[k] = b; }
-    rows.forEach((r) => { const b = byKey[r.week]; if (b) b.v += Number(metric(r)) || 0; });
+    rows.forEach((r) => { const b = byKey[r.week]; if (b) { b.v += Number(metric(r)) || 0; if (isEv(r)) b.n = (b.n || 0) + 1; } });
     // одна команда, клуби: підпис стовпчика — день, коли клуб відбувся (а не початок тижня)
     if (scope.level === 'team' && (cat === 'club' || cat === 'overview')) {
       rows.filter((r) => r.type === 'club' && r.mode === MODE.event && byKey[r.week]).forEach((r) => { const b = byKey[r.week]; if (!b.day || r.date > b.day) { b.day = r.date; b.label = r.date.slice(8, 10) + '.' + r.date.slice(5, 7); } });
@@ -4216,6 +4296,13 @@ function computeStats_(c, scope, cat, period, cats, scopes, cr) {
   const breakdown = groups.map((g) => {
     const v = cat === 'people' ? (g.count != null ? g.count : g.key && g.key.indexOf('t:') !== 0 ? uniq_(tRoles.filter((r) => g.teams.indexOf(r.unitId) >= 0).map((r) => r.tgId).concat(officeIn(g.key))).length : peopleIn(g.teams)) : cat === 'known' ? g.teams.reduce((a, id) => a + (Number(st.team[id].known) || 0), 0) + (g.key && g.key.indexOf('t:') !== 0 ? selfKnown_(Object.assign(keyUnit_(g.key), {}), '') : 0) : sum(dd_(inPAll.filter(g.test)), metric);
     const row = { name: g.name, value: v, text: cat === 'kr' ? df(v) : nf(v), drill: g.key && scopeKeys[g.key] ? g.key : '' };
+    // міні-графік: останні 8 стовпчиків цього рядка
+    if (g.test && ['overview', 'club', 'mg', 'kr'].indexOf(cat) >= 0 && buckets.length > 1) {
+      const idx = {}; buckets.forEach((b, i) => { idx[b.key] = i; });
+      const sp = buckets.map(() => 0);
+      rows.forEach((r) => { if (!g.test(r)) return; const i = idx[byMonth ? String(r.date).slice(0, 7) : r.week]; if (i != null) sp[i] += Number(metric(r)) || 0; });
+      row.spark = sp.slice(-8).map((x) => Math.round(x * 10) / 10);
+    }
     if (g.key && g.key.indexOf('t:') === 0) row.teamId = g.key.slice(2);
     if (cat === 'people' && g.teams) row.sub = g.teams.length + (g.teams.length === 1 ? ' команда' : ' команд');
     if (g.teams && cat !== 'people') { row.total = g.teams.length; row.done = g.teams.filter((id) => reported[id]).length; row.teams = g.teams.length; }
@@ -4268,7 +4355,7 @@ function computeStats_(c, scope, cat, period, cats, scopes, cr) {
     scope, scopes, cats, cat, period, range: cr,
     kpis: K[cat].map((k) => ({ v: k[0], l: k[1] })),
     chart: cat === 'people' ? { title: titles[cat], sub: 'Капітан · Адмін · DGL · Лідер · Помічник · Сахарок · Волонтер' + (uRoles.length ? ' · Офіс (ролі ерій і регіонів)' : ''), bars: roleBars }
-      : { title: titles[cat], sub: scope.level === 'team' && (cat === 'club' || cat === 'overview') && !byMonth ? 'по клубах — дата, коли клуб відбувся' + (cr ? '' : ', останні ' + chartWeeks + ' тижнів') : cr ? (byMonth ? 'по місяцях' : 'по тижнях') + ' · ' + fmtDue_(cr.from) + ' ' + cr.from.slice(0, 4) + ' – ' + fmtDue_(cr.to) + ' ' + cr.to.slice(0, 4) : period === 'year' ? 'по місяцях, останні 12' : 'по тижнях, останні ' + buckets.length, bars: buckets.map((b) => ({ label: b.label, v: b.v })) },
+      : { title: titles[cat], sub: scope.level === 'team' && (cat === 'club' || cat === 'overview') && !byMonth ? 'по клубах — дата, коли клуб відбувся' + (cr ? '' : ', останні ' + chartWeeks + ' тижнів') : cr ? (byMonth ? 'по місяцях' : 'по тижнях') + ' · ' + fmtDue_(cr.from) + ' ' + cr.from.slice(0, 4) + ' – ' + fmtDue_(cr.to) + ' ' + cr.to.slice(0, 4) : period === 'year' ? 'по місяцях, останні 12' : 'по тижнях, останні ' + buckets.length, bars: buckets.map((b) => ({ label: b.label, v: b.v, n: b.n || 0, wk: byMonth ? '' : b.key })) },
     trend,
     breakdown: { title: cat === 'people' && scope.level === 'team' ? 'Ролі' : ({ nat: 'Регіони', region: 'Ерії', area: 'Команди', team: 'Люди', multi: 'Вибрані' }[scope.level]), metric: ML2[cat], repLabel: TYPE_LABEL[repType].toLowerCase(), rows: breakdown },
     path, report,

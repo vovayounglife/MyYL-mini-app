@@ -379,6 +379,12 @@ r = await api(VOVA, 'stats', { units: ['t:' + capTeam.id, 't:' + teamId], cat: '
 ok(r.ok && r.data.scope.level === 'multi' && r.data.breakdown.rows.length === 2 && r.data.kpis[1].v === '12', 'статистика: дві команди разом');
 r = await api(VOVA, 'stats', { units: ['r:r0', 'r:r1'], cat: 'overview' });
 ok(r.ok && r.data.breakdown.title === 'Вибрані', 'статистика: два регіони');
+ok(r.data.compare && r.data.compare.length === 2 && r.data.compare[0].kpis.length > 0 && Array.isArray(r.data.compare[0].bars), 'статистика: порівняння вибраних поруч');
+ok(Array.isArray(r.data.alerts), 'статистика: блок «на що звернути увагу» є');
+r = await api(VOVA, 'stats', { units: ['t:' + capTeam.id, 't:' + teamId], cat: 'club' });
+ok(r.data.kpis.some((k) => k.d != null) && r.data.cmpLabel, 'статистика: динаміка біля цифр (' + r.data.cmpLabel + ')');
+ok(r.data.breakdown.rows.every((x) => Array.isArray(x.spark)), 'статистика: міні-графік у рядках');
+ok(r.data.chart.bars.some((b) => b.n > 0), 'статистика: кількість клубів у стовпчику — для середнього');
 r = await api(LEAD, 'stats', { units: ['r:r0'] });
 ok(r.ok && r.data.scope.key === 't:' + capTeam.id, 'статистика: чужа одиниця → своя');
 r = await api(AD, 'teamMembers', { units: ['a:a1'] });
