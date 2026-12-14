@@ -816,3 +816,6 @@ html.dark .wth { background: color-mix(in srgb, var(--dc) 30%, transparent); col
 .cmp-tab th:first-child, .cmp-tab td:first-child { text-align: left; white-space: normal; color: var(--muted); }
 .cmp-tab td.b { font-weight: 800; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+.arch-act { display: flex; gap: 8px; flex-wrap: wrap; padding: 2px 14px 12px; }
+.arch-act .btn { flex: 1 1 auto; min-height: 38px; }
+.arch-edit { border: 1.5px dashed var(--accent); }

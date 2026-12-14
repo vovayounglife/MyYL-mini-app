@@ -657,6 +657,9 @@
         <span class="cl-cta">${p ? 'Відкрити план' : cp.canEdit ? 'Запланувати' : 'Відкрити'} ${icon('chev', 16)}</span></button>`;
     }).join('');
   }
+  const planForm = (p) => ({ id: p.id, special: p.special || '', format: p.format || 'club', formatOther: '', date: p.date, topic: p.topic, sermon: p.sermon || '', preacher: p.preacher, scripture: p.scripture, note: p.note || '',
+    program: (p.program || []).map((g) => ({ kind: g.kind, name: g.name, desc: g.desc || '' })),
+    roles: (p.roles || []).map((r) => ({ name: r.name, text: r.text || '', who: r.who.map((w) => w.id) })) });
   async function loadClub() {
     const C = S.club;
     if (!C.teamId) { const L = me().clubPlans || []; C.teamId = L.length ? L[0].teamId : ''; }
@@ -664,11 +667,9 @@
     try {
       const d = await api('clubPage', { teamId: C.teamId });
       C.data = d; C.dirty = false;
-      const p = d.plan;
-      C.f = { id: p.id, special: p.special || '', format: p.format || 'club', formatOther: '', date: p.date, topic: p.topic, sermon: p.sermon || '', preacher: p.preacher, scripture: p.scripture, note: p.note || '',
-        program: (p.program || []).map((g) => ({ kind: g.kind, name: g.name, desc: g.desc || '' })),
-        roles: (p.roles || []).map((r) => ({ name: r.name, text: r.text || '', who: r.who.map((w) => w.id) })) };
-      C.rep = { teens: '', newT: '', leaders: '', parents: '', note: '' };
+      C.archEdit = null;
+      C.f = planForm(d.plan);
+      C.rep = { teens: '', newT: '', leaders: '', parents: '', note: '', iWas: true };
       const R = d.rate;
       C.rt = R ? { planId: R.planId, club: R.mine ? R.mine.club : 0, games: Object.assign({}, R.mine ? R.mine.games : {}), note: R.mine ? R.mine.note : '', edit: !R.mine } : null;
     } catch (e) { toast(e.message, 'error'); C.data = C.data || { error: true }; }
@@ -713,7 +714,9 @@
   function planCard(d) {
     const C = S.club, f = C.f, can = d.can, ro = !can.edit;
     const nm = {}; d.people.forEach((p) => { nm[p.id] = p.name; });
-    let h = `<div class="sec">📋 Наступний клуб</div><div class="card col" style="gap:12px">`;
+    const ae = C.archEdit ? d.archive.filter((x) => x.id === C.archEdit)[0] : null;
+    let h = ae ? `<div class="sec">✏️ Виправляю клуб за ${esc(fmtDay(ae.date))}</div><div class="card col arch-edit" style="gap:12px"><div class="row between" style="gap:8px"><span class="small muted">Це клуб з архіву: міняються тема, проповідь, програма й ролі. Цифри звіту — у «Внести» → «Мої останні внесені».</span><button type="button" class="link-btn small" data-a="clubArchCancel">Скасувати</button></div>`
+      : `<div class="sec">📋 Наступний клуб</div><div class="card col" style="gap:12px">`;
     if (ro) {
       h += `<div class="cl-date">📅 ${esc(whenLine(f.date))}${f.format && f.format !== 'club' ? ' · ' + esc(fmtLabel(f.format)) : ''}</div>${f.special && d.specials ? `<div class="cl-special">${esc(d.specials[f.special] || '')} · особливий клуб</div>` : ''}
         ${[['Тема клубу', f.topic], ['Тема проповіді', f.sermon], ['Проповідник', f.preacher], ['Місце з Біблії', f.scripture]].filter((x) => x[1]).map((x) => `<div><span class="xs muted">${x[0]}</span><br><b>${esc(x[1])}</b></div>`).join('') || '<div class="small muted">План ще не заповнено.</div>'}
@@ -722,7 +725,7 @@
         ${f.note ? `<div class="small">${esc(f.note)}</div>` : ''}<div class="xs muted">План заповнюють капітан, адмін команди та лідери.</div></div>`;
       return h;
     }
-    h += `<label class="f"><span>Дата клубу</span><input class="in" type="date" data-bind="club.f.date" data-live="clubDirty" value="${esc(f.date)}"${can.date ? '' : ' disabled'}></label>
+    h += `<label class="f"><span>Дата клубу</span><input class="in" type="date" data-bind="club.f.date" data-live="clubDirty" value="${esc(f.date)}"${can.date && !ae ? '' : ' disabled'}></label>
       <div class="xs muted" style="margin-top:-6px">${esc(whenLine(f.date))}${can.date ? '' : ' · дату змінює капітан або адмін'}</div>
       <div class="f"><span>Формат клубу</span><div class="chips">${CLUB_FMT.concat((d.myFormats || []).map((x) => [x, '✨ ' + x])).map((k) => `<button type="button" class="chip${f.format === k[0] ? ' on' : ''}" data-a="clubFmt" data-v="${esc(k[0])}">${esc(k[1])}</button>`).join('')}<button type="button" class="chip${f.format === '_other' ? ' on' : ''}" data-a="clubFmt" data-v="_other">Інше…</button></div>
       ${f.format === '_other' ? `<input class="in" type="text" maxlength="60" data-bind="club.f.formatOther" data-live="clubDirty" value="${esc(f.formatOther || '')}" placeholder="Наприклад: Караоке-батл, Виїзний клуб">` : ''}</div>
@@ -783,7 +786,7 @@
   }
   function reportCard(d) {
     const C = S.club, f = C.f, today = d.today;
-    if (!f.id) return '';
+    if (!f.id || C.archEdit) return '';
     if (f.date > today) return `<div class="xs muted" style="margin:2px 6px">Після клубу тут можна буде дати звіт — і план піде в архів, а на його місці з'явиться наступний клуб.</div>`;
     if (!d.can.report) return `<div class="card small muted">Клуб уже минув. Звіт дасть капітан або адмін команди — тоді план піде в архів, а тут з'явиться наступний клуб.</div>`;
     const r = C.rep, cap = d.team.dir === 'Capernaum';
@@ -791,6 +794,7 @@
     return `<div class="sec">✅ Клуб проведено?</div><div class="card col" style="gap:10px"><div class="small muted">Звіт піде в статистику клубів, план — в архів, а тут з'явиться наступний клуб через тиждень.</div>
       <div class="row wrap" style="gap:8px">${inp('teens', 'Підлітків')}${inp('newT', 'Нових')}${inp('leaders', 'Лідерів')}${cap ? inp('parents', 'Батьків') : ''}</div>
       <label class="f"><span>Як пройшло</span><textarea class="in" rows="2" maxlength="1000" data-bind="club.rep.note" placeholder="Що вдалося, за кого помолитися">${esc(r.note)}</textarea></label>
+      <label class="check"><input type="checkbox" data-ch="clubIWas"${r.iWas !== false ? ' checked' : ''}><span>Я був(ла) на цьому клубі</span></label>
       <button type="button" class="btn" data-a="clubDone">${icon('check', 18)} Зберегти звіт і в архів</button>
       <button type="button" class="link-btn small" data-a="clubDone" data-none="1">Клубу не було</button></div>`;
   }
@@ -806,7 +810,8 @@
           ${(p.program || []).map((g, i) => `<span>${i + 1}. ${PROG_IC[g.kind] || '•'} ${esc(g.name)}${g.desc ? ' — ' + esc(g.desc) : ''}${p.rating && p.rating.gamesAvg[i] ? ' · ' + String(p.rating.gamesAvg[i].avg).replace('.', ',') + ' ★' : ''}</span>`).join('')}
           ${p.rating && p.rating.notes ? p.rating.notes.map((x) => `<span>💬 ${esc(x.name)}: ${esc(x.note)}</span>`).join('') : ''}
           ${(p.roles || []).map((x) => `<span>👥 ${esc(x.name)}: ${esc(x.who.map((w) => w.name).concat(x.text ? [x.text] : []).join(', ') || '—')}</span>`).join('')}
-          ${r.note ? `<span>💬 ${esc(r.note)}</span>` : ''}${p.doneBy ? `<span class="muted">звіт: ${esc(p.doneBy)}</span>` : ''}</span>` : ''}</span>${icon(open ? 'back' : 'chev', 16)}</button>`;
+          ${r.note ? `<span>💬 ${esc(r.note)}</span>` : ''}${p.doneBy ? `<span class="muted">звіт: ${esc(p.doneBy)}</span>` : ''}</span>` : ''}</span>${icon(open ? 'back' : 'chev', 16)}</button>
+        ${open && d.can.edit ? `<div class="arch-act"><button type="button" class="btn sm sec2" data-a="clubArchEdit" data-id="${p.id}">✏️ Виправити</button>${d.can.report || d.can.date ? `<button type="button" class="btn sm ghost danger-t" data-a="clubArchDel" data-id="${p.id}">🗑 Прибрати з архіву</button>` : ''}</div>` : ''}`;
     }).join('')}</div>${A0.length > 5 && !C.archAll ? `<button type="button" class="link-btn" data-a="clubArchAll">Показати ще ${A0.length - 5}</button>` : ''}`;
   }
 
@@ -1135,6 +1140,7 @@
     if (a.type === 'mg') h += `<div class="f" style="padding:12px 0;border-bottom:1px solid var(--line)"><label for="mgTopic" style="font-weight:500">Тема зустрічі</label><input id="mgTopic" class="in" type="text" value="${esc(a.topic)}" data-bind="add.topic" placeholder="Наприклад: Притча про блудного сина"></div>`;
     h += `<div class="f" style="padding:12px 0"><label for="addNote" style="font-weight:500">Нотатка <span class="muted" style="font-weight:400">(необовʼязково)</span></label><textarea id="addNote" class="in" rows="2" data-bind="add.note" placeholder="Що варто відзначити, за що помолитися">${esc(a.note)}</textarea></div>`;
     h += '</div>';
+    if (a.type === 'club' && a.mode !== 'none') h += `<div class="card rows"><label class="toggle-row"><span><span class="b" style="display:block">Я був(ла) на цьому клубі</span><span class="small muted">Зарахується в «Мій тиждень» і твою статистику</span></span><input type="checkbox" data-ch="addIWas"${a.iWas !== false ? ' checked' : ''}></label></div>`;
     if ((a.type === 'club' || a.type === 'mg') && (c.knownTeams || []).indexOf(a.teamId) >= 0) {
       h += `<div class="card rows"><label class="toggle-row"><span><span class="b" style="display:block">Відмітити по іменах</span><span class="small muted">Кількість порахується сама</span></span>
         <input type="checkbox" data-ch="addMark"${a.mark ? ' checked' : ''}></label>`;
@@ -2681,22 +2687,25 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const word = (n) => n % 10 === 1 && n % 100 !== 11 ? 'підліток' : 'підлітків';
     h += `<div class="row" style="gap:8px;align-items:center"><div class="small muted grow">${list.length} ${word(list.length)} · за них молимось${list.length ? ' · гортай колонки вбік →' : ''}</div>
       ${list.length ? `<button type="button" class="linkish small" data-a="knownExport"${k.exporting ? ' disabled' : ''}>📄 Витягти список</button>` : ''}</div>`;
-    const ksel = k.sel, canSel = list.some((p) => p.canEdit);
+    const browse = k.mode === 'browse';
+    const selOk = (p) => p.canEdit || browse || p.link;
+    const ksel = k.sel, canSel = list.some(selOk);
     if (canSel) h += `<div class="row between" style="gap:8px"><span class="small muted">${ksel ? 'Торкнись імен, щоб вибрати' : ''}</span><button type="button" class="link-btn small" data-a="knownSelMode">${ksel ? 'Скасувати' : '☑ Вибрати кількох'}</button></div>`;
     if (ksel) {
       const n = Object.keys(ksel).length;
       h += `<div class="card col ksel-bar"><div class="row between"><b>Вибрано: ${n}</b>${n ? '<button type="button" class="link-btn small" data-a="knownSelNone">Зняти все</button>' : ''}</div>
-        ${n ? `<div class="xs muted">Перенести в колонку:</div><div class="pills" style="flex-wrap:wrap">${STAGES.map((st) => `<button type="button" class="pill st-pill st-${st[0]}" data-a="knownManyStage" data-st="${st[0]}">${esc(st[1])}</button>`).join('')}</div>
+        ${n && browse ? `<div class="xs muted">⭐ Додати в мій список, у колонку:</div><div class="pills" style="flex-wrap:wrap">${STAGES.map((st) => `<button type="button" class="pill st-pill st-${st[0]}" data-a="knownMyMany" data-st="${st[0]}">${esc(st[1])}</button>`).join('')}</div>` : ''}
+        ${n ? `<div class="xs muted">${browse ? 'Перенести в колонку команди:' : 'Перенести в колонку:'}</div><div class="pills" style="flex-wrap:wrap">${STAGES.map((st) => `<button type="button" class="pill st-pill st-${st[0]}" data-a="knownManyStage" data-st="${st[0]}">${esc(st[1])}</button>`).join('')}</div>
         <button type="button" class="btn sm sec2" data-a="knownLeadOpen">👤 Перекинути іншому лідеру в команді</button>
         ${k.lead ? knownLeadPick() : ''}
-        <button type="button" class="btn sm ghost danger-t" data-a="knownManyDel">Видалити вибраних (${n})</button>` : ''}</div>`;
+        <button type="button" class="btn sm ghost danger-t" data-a="knownManyDel">${!browse && Object.keys(ksel).every((id) => (list.find((x) => x.id === id) || {}).link) ? 'Прибрати з мого списку' : 'Видалити вибраних'} (${n})</button>` : ''}</div>`;
     }
     if (!list.length) return h + `<div class="note small">${k.mode === 'browse' ? 'Тут поки нікого немає.' : 'У твоєму списку ще нікого немає. Додай тих, кого знаєш по імені, — по одному або одразу списком.'}</div>`;
     h += `<div class="board" id="knownBoard">${STAGES.map((st) => {
       const col = list.filter((p) => (p.stage || 'meet') === st[0]);
       return `<section class="col-st st-${st[0]}" aria-label="${esc(st[1])}"><div class="col-h"><span>${esc(st[1])}</span><span class="n">${col.length}</span></div>
-        ${col.length ? col.map((p) => `<button type="button" class="kcard${ksel && ksel[p.id] ? ' ksel-on' : ''}${ksel && !p.canEdit ? ' dim' : ''}" ${ksel ? (p.canEdit ? `data-a="knownSel" data-id="${esc(p.id)}"` : 'disabled') : `data-a="knownOpen" data-id="${esc(p.id)}"`} data-name="${esc(p.name.toLowerCase())}"><span class="b" style="display:block">${ksel ? `<span class="kck">${ksel[p.id] ? '✓' : ''}</span>` : ''}${esc(p.name)}</span>
-          <span class="xs muted">${esc([multiTeam ? p.team : '', p.grade, p.leader ? 'веде ' + p.leader : ''].filter(Boolean).join(' · ') || (p.phone ? p.phone : (p.canEdit ? 'додай контакти' : '')))}</span></button>`).join('') : '<div class="xs muted" style="padding:6px 4px">Поки нікого</div>'}</section>`;
+        ${col.length ? col.map((p) => `<button type="button" class="kcard${ksel && ksel[p.id] ? ' ksel-on' : ''}${ksel && !selOk(p) ? ' dim' : ''}" ${ksel ? (selOk(p) ? `data-a="knownSel" data-id="${esc(p.id)}"` : 'disabled') : `data-a="knownOpen" data-id="${esc(p.id)}"`} data-name="${esc(p.name.toLowerCase())}"><span class="b" style="display:block">${ksel ? `<span class="kck">${ksel[p.id] ? '✓' : ''}</span>` : ''}${esc(p.name)}</span>
+          <span class="xs muted">${(browse && p.myStage) || (!browse && p.link) ? '⭐ ' : ''}${esc([multiTeam ? p.team : '', p.grade, p.leader ? 'веде ' + p.leader : ''].filter(Boolean).join(' · ') || (p.phone ? p.phone : (p.canEdit ? 'додай контакти' : '')))}</span></button>`).join('') : '<div class="xs muted" style="padding:6px 4px">Поки нікого</div>'}</section>`;
     }).join('')}</div>`;
     return h;
   };
@@ -2708,7 +2717,16 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const p = knownItem();
     if (!p) return header('Знані по імені') + '<div class="empty">Не знайдено</div>';
     let h = header(p.name, [p.team, p.grade, p.school].filter(Boolean).join(' · '), p.canEdit ? `<button type="button" class="icon-btn" data-a="knownEdit" aria-label="Редагувати"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg></button>` : '');
-    h += `<div class="card col" style="gap:8px"><div class="small muted">Етап${p.canEdit ? '' : ' · змінюють учасники команди'}</div>${stagePills(p.stage || 'meet', 'knownStage', !p.canEdit)}</div>`;
+    const mineView = S.known.mode !== 'browse';
+    if (mineView && p.link) {
+      h += `<div class="card col" style="gap:8px"><div class="small muted">⭐ Етап у моєму списку${p.teamStage ? ' · у команді: ' + esc(stageLabel(p.teamStage)) : ''}</div>${stagePills(p.stage || 'meet', 'knownMyStage')}
+        <button type="button" class="link-btn small" style="align-self:flex-start" data-a="knownMyStage" data-st="">Прибрати з мого списку</button></div>`;
+    } else {
+      h += `<div class="card col" style="gap:8px"><div class="small muted">Етап${mineView ? '' : ' у команді'}${p.canEdit ? '' : ' · змінюють учасники команди'}</div>${stagePills(p.stage || 'meet', 'knownStage', !p.canEdit)}</div>`;
+      if (!mineView && p.teamId) h += p.myStage
+        ? `<div class="card col" style="gap:8px"><div class="small muted">⭐ У моєму списку</div>${stagePills(p.myStage, 'knownMyStage')}<button type="button" class="link-btn small" style="align-self:flex-start" data-a="knownMyStage" data-st="">Прибрати з мого списку</button></div>`
+        : `<div class="card col" style="gap:8px"><div class="small muted">⭐ Додати в мій список — я теж знаю цього підлітка:</div>${stagePills('', 'knownMyStage')}</div>`;
+    }
     const tel = String(p.phone || '').replace(/[^\d+]/g, '');
     const ig = String(p.ig || '').replace(/^@/, '');
     if (tel || ig) h += `<div class="grid2">${tel ? `<button type="button" class="btn sec2" data-a="openUrl" data-url="tel:${esc(tel)}">${icon('phone', 18)} Подзвонити</button>` : ''}${ig ? `<button type="button" class="btn sec2" data-a="openUrl" data-url="https://instagram.com/${esc(encodeURIComponent(ig))}">Instagram</button>` : ''}</div>`;
@@ -3118,8 +3136,8 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     try {
       const fmt = f.format === '_other' ? String(f.formatOther || '').trim() : f.format;
       if (f.format === '_other' && !fmt) { toast('Напиши свій формат клубу'); el.disabled = false; return; }
-      const r = await api('clubPlanSave', { teamId: C.teamId, id: f.id, special: f.special || '', format: fmt || 'club', date: f.date, topic: f.topic, sermon: f.sermon, preacher: f.preacher, scripture: f.scripture, note: f.note, program: f.program, roles: f.roles });
-      f.id = r.id; C.dirty = false; toast('План клубу збережено', 'success'); refreshMe(); await loadClub();
+      const r = await api('clubPlanSave', { teamId: C.teamId, archId: C.archEdit || '', id: C.archEdit ? '' : f.id, special: f.special || '', format: fmt || 'club', date: f.date, topic: f.topic, sermon: f.sermon, preacher: f.preacher, scripture: f.scripture, note: f.note, program: f.program, roles: f.roles });
+      if (!r.arch) f.id = r.id; C.dirty = false; toast(r.arch ? 'Клуб в архіві виправлено' : 'План клубу збережено', 'success'); if (r.arch) { C.archOpen = C.archEdit; C.archEdit = null; } refreshMe(); await loadClub();
     } catch (e) { toast(e.message, 'error'); el.disabled = false; }
   };
   A.clubDone = async (d, el) => {
@@ -3129,10 +3147,24 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (none && !(await confirmAsk('Записати, що клубу не було? Тема й ігри перейдуть на наступний клуб.'))) return;
     el.disabled = true;
     try {
-      const x = await api('clubPlanDone', { teamId: C.teamId, id: C.f.id, none: none, teens: r.teens, newT: r.newT, leaders: r.leaders, parents: r.parents, note: r.note });
+      const x = await api('clubPlanDone', { teamId: C.teamId, id: C.f.id, none: none, teens: r.teens, newT: r.newT, leaders: r.leaders, parents: r.parents, note: r.note, iWas: r.iWas !== false });
       toast((none ? 'Записано. ' : 'Звіт збережено, клуб в архіві. ') + 'Наступний — ' + fmtDay(x.next.date), 'success');
       C.dirty = false; refreshMe(); await loadClub(); window.scrollTo(0, 0);
     } catch (e) { toast(e.message, 'error'); el.disabled = false; }
+  };
+  A.clubIWas = (d, el) => { S.club.rep.iWas = el.checked; };
+  A.clubArchEdit = (d) => {
+    const C = S.club, p = (C.data.archive || []).filter((x) => x.id === d.id)[0];
+    if (!p) return;
+    if (C.dirty && !C.archEdit) return toast('Спершу збережи зміни в плані наступного клубу');
+    C.fOpen = C.archEdit ? C.fOpen : C.f; C.archEdit = p.id; C.f = planForm(p); C.dirty = false; render(); const el = document.querySelector('.arch-edit'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -60);
+  };
+  A.clubArchCancel = () => { const C = S.club; if (C.fOpen) C.f = C.fOpen; C.archEdit = null; C.dirty = false; render(); };
+  A.clubArchDel = async (d) => {
+    const C = S.club, p = (C.data.archive || []).filter((x) => x.id === d.id)[0];
+    if (!p || !(await confirmAsk('Прибрати клуб за ' + fmtDay(p.date) + ' з архіву? Звіт (цифри) у статистиці лишиться — його міняють у «Мої останні внесені».'))) return;
+    const r = await run(() => api('clubPlanDel', { teamId: C.teamId, id: p.id }), 'Прибрано з архіву');
+    if (r) { C.archOpen = null; loadClub(); }
   };
   A.clubArch = (d) => { S.club.archOpen = S.club.archOpen === d.id ? null : d.id; const y = window.scrollY; render(); window.scrollTo(0, y); };
   A.clubArchAll = () => { S.club.archAll = true; const y = window.scrollY; render(); window.scrollTo(0, y); };
@@ -3332,6 +3364,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       render();
     }
   };
+  A.addIWas = (d, el) => { S.add.iWas = el.checked; };
   A.addAtt = (d, el) => { S.add.att[d.id] = el.checked; S.add.teens = Object.keys(S.add.att).filter((k) => S.add.att[k]).length; render(); };
   A.repEdit = (d) => {
     const r = (S.myReps || []).filter((x) => x.id === d.id)[0];
@@ -3379,7 +3412,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (a.type !== 'kr' && !(Number(a.teens) > 0)) return toast('Вкажи кількість учасників або натисни «не було»');
     const payload = {
       type: a.type, teamId: a.teamId, mode: a.mode, date: a.date, teens: a.teens, newT: a.newT, leaders: a.leaders, parents: a.parents, hours: a.hours,
-      topic: a.topic, note: a.note, attendees: a.mark ? Object.keys(a.att).filter((k) => a.att[k]) : [],
+      topic: a.topic, note: a.note, attendees: a.mark ? Object.keys(a.att).filter((k) => a.att[k]) : [], iWas: a.iWas !== false,
     };
     // одразу дякуємо й позначаємо як здане, а зберігаємо у фоні
     const backup = { add: JSON.parse(JSON.stringify(a)), week: JSON.parse(JSON.stringify(S.me.week)) };
@@ -3782,8 +3815,36 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const r = await run(() => api('knownMany', { ids: ids, op: op, stage: stage }), op === 'archive' ? 'Видалено' : 'Перенесено');
     if (r) { S.known.sel = null; loadKnown(); }
   };
-  A.knownManyStage = (d) => knownMany('stage', d.st);
-  A.knownManyDel = () => knownMany('archive');
+  // у «Моєму списку» підлітки, додані з команди (link), мають свій етап — його й міняємо
+  const selSplit = () => { const L = S.known.list || [], ids = Object.keys(S.known.sel || {}); const mine = S.known.mode !== 'browse'; const lk = ids.filter((id) => mine && (L.find((x) => x.id === id) || {}).link); return { lk: lk, rest: ids.filter((id) => lk.indexOf(id) < 0) }; };
+  A.knownManyStage = async (d) => {
+    const sp = selSplit();
+    if (!sp.lk.length) return knownMany('stage', d.st);
+    const r = await run(async () => { await api('knownMy', { ids: sp.lk, stage: d.st }); if (sp.rest.length) await api('knownMany', { ids: sp.rest, op: 'stage', stage: d.st }); return true; }, 'Перенесено');
+    if (r) { S.known.sel = null; S.knownMem = {}; loadKnown(true); }
+  };
+  A.knownManyDel = async () => {
+    const sp = selSplit();
+    if (!sp.lk.length) return knownMany('archive');
+    if (!(await confirmAsk(sp.rest.length ? 'Прибрати ' + sp.lk.length + ' з мого списку і видалити зі «Знаних» ' + plural(sp.rest.length, 'людину', 'людей', 'людей') + '?' : 'Прибрати ' + plural(sp.lk.length, 'людину', 'людей', 'людей') + ' з мого списку? У команді вони лишаться.'))) return;
+    const r = await run(async () => { await api('knownMy', { ids: sp.lk, stage: '' }); if (sp.rest.length) await api('knownMany', { ids: sp.rest, op: 'archive' }); return true; }, 'Готово');
+    if (r) { S.known.sel = null; S.knownMem = {}; loadKnown(true); }
+  };
+  A.knownMyMany = async (d) => {
+    const ids = Object.keys(S.known.sel || {});
+    if (!ids.length) return;
+    const r = await run(() => api('knownMy', { ids: ids, stage: d.st }), 'Додано в мій список: ' + stageLabel(d.st));
+    if (r) { S.known.sel = null; S.knownMem = {}; loadKnown(true); }
+  };
+  A.knownMyStage = async (d) => {
+    const p = knownItem(); if (!p) return;
+    if (d.st === '' && !(await confirmAsk('Прибрати з мого списку? У команді підліток лишиться.'))) return;
+    const r = await run(() => api('knownMy', { ids: [p.id], stage: d.st }), d.st ? (p.myStage || p.link ? 'Етап: ' + stageLabel(d.st) : '⭐ Додано в мій список') : 'Прибрано з мого списку');
+    if (!r) return;
+    S.knownMem = {};
+    if (S.known.mode !== 'browse' && p.link) { if (d.st) p.stage = d.st; else S.known.detail = null; }
+    p.myStage = d.st; render(); loadKnown(true);
+  };
   A.knownOpen = (d) => { S.known.detail = d.id; render(); window.scrollTo(0, 0); };
   const firstTarget = () => { const t = knownTargets(); const mine = (S.me.myTeams || []).map((x) => x.id); return (t.filter((x) => mine.indexOf(x.id) >= 0)[0] || t[0] || { id: '' }).id; };
   A.knownMode = (d) => { if (S.known.mode === d.m) return; S.known.mode = d.m; S.known.sel = null; if (d.m === 'browse') ensurePick('known', ownTeamKeys('known')); loadKnown(); };

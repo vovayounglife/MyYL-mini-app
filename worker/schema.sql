@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS client_log (ts TEXT, data TEXT);
 
 -- 023: відмітки тижня від членів команди (клуб, МГ, КР)
 CREATE TABLE IF NOT EXISTS checkins (tg_id TEXT NOT NULL, week TEXT NOT NULL, club INTEGER DEFAULT 0, mg INTEGER DEFAULT 0, kr INTEGER DEFAULT 0, updated TEXT, PRIMARY KEY (tg_id, week));
+CREATE TABLE IF NOT EXISTS known_mine (known_id TEXT NOT NULL, tg_id TEXT NOT NULL, stage TEXT, added TEXT, PRIMARY KEY (known_id, tg_id));
+CREATE INDEX IF NOT EXISTS known_mine_tg ON known_mine (tg_id);
 
 CREATE TABLE IF NOT EXISTS bugs (id TEXT PRIMARY KEY, tg_id TEXT, name TEXT, text TEXT, screen TEXT, info TEXT, created TEXT, done TEXT, kind TEXT);
 CREATE TABLE IF NOT EXISTS club_plans (

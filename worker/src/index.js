@@ -157,9 +157,9 @@ function bad_(msg) { throw new ApiError('bad_request', msg); }
 // Які дані потрібні кожній дії (завантажуються до запуску логіки)
 const NEEDS = {
   me: { log: 'week', events: true, tp: true, ck: true, bugCount: true, lastClubs: true, plans: 'open' },
-  clubPage: { log: 'week', clubs: true, plans: 'team', ideas: true, rates: 'team' }, clubRate: { plans: 'team', rates: 'team' }, clubPlanSave: { clubs: true, plans: 'team' }, clubPlanDone: { log: 'week', ck: true, clubs: true, plans: 'team' },
+  clubPage: { log: 'week', clubs: true, plans: 'team', ideas: true, rates: 'team' }, clubPlanDel: { plans: 'team' }, clubRate: { plans: 'team', rates: 'team' }, clubPlanSave: { clubs: true, plans: 'team' }, clubPlanDone: { log: 'week', ck: true, clubs: true, plans: 'team' },
   clubIdeaAdd: { ideas: true }, clubIdeaDel: { ideas: true }, ideaBank: { plans: 'done', bankSeed: true, rates: 'all' }, bankSuspects: { plans: 'done', bankSeed: true, rates: 'all' }, bankModerate: {}, ideaBankDel: {}, trashList: { trash: true }, actAsFind: {}, checkin: { log: 'week', ck: true }, myStats: { mine: true }, register: {}, requestRoles: {}, requests: {}, roleEdit: {}, roleGrant: {}, decide: {}, removeRole: {}, saveProfile: {},
-  saveReport: { log: 'week', ck: true }, knownList: { known: true }, knownSave: { known: true }, knownArchive: { known: true }, knownBulk: { known: true }, knownStage: { known: true }, knownMany: { known: true },
+  saveReport: { log: 'week', ck: true }, knownList: { known: true }, knownSave: { known: true }, knownArchive: { known: true }, knownBulk: { known: true }, knownStage: { known: true }, knownMany: { known: true }, knownMy: { known: true },
   mcpKey: { mcp: true }, mcpInfo: {}, reportAsk: { askRow: true }, reportAnswer: { myQs: true }, teamMembers: {}, myReports: { myReps: true, myQs: true }, reportEdit: { myReps: true, log: 'week', ck: true }, reportDelete: { myReps: true, log: 'week', ck: true }, teamCard: { clubs: true }, teamCardSave: {}, financeGet: { finance: true }, financeSave: { finance: true },
   finTx: { finance: true, ftx: true }, finTxAdd: { finance: true, ftx: true }, finTxDelete: { finance: true, ftx: true },
   events: { events: true }, eventSave: { events: true }, eventDelete: { events: true }, rsvp: { events: true },
@@ -230,6 +230,7 @@ async function runAs_(S, tgUser, action, d, viewAs, actAs) {
     if (need.bugs) S.bugs = ((await S.db.prepare('SELECT * FROM bugs ORDER BY created DESC LIMIT 200').all()).results || []);
     if (need.events) await S.loadEvents();
     if (need.known) {
+      await S.loadKnownLinks(String(tgUser.id));
       if (d.mine || (body.action !== 'knownList' && !str_(d.teamId))) await S.loadKnownMine(String(tgUser.id));
       // «Мій список» — також знані моїх команд, де я вказаний(а) в «Хто з лідерів веде»
       if (d.mine && body.action === 'knownList') await S.loadKnownTeams(uniq_(S.b.roles.filter((r) => r.tgId === String(tgUser.id) && r.level === 'team' && r.status === ST.ACTIVE).map((r) => r.unitId)));
@@ -456,7 +457,7 @@ class Store {
       this.db.prepare("SELECT week, date, type, mode, hours, count, new_t, topic, note, created, pid FROM reports WHERE author_id = ? AND type IN ('mg','kr')").bind(tgId),
       this.db.prepare("SELECT DISTINCT week FROM reports WHERE type = 'club' AND (',' || COALESCE(attendees, '') || ',') LIKE ?").bind(like),
       this.db.prepare('SELECT * FROM checkins WHERE tg_id = ?').bind(tgId),
-      this.db.prepare('SELECT stage, added, note, bday, phone FROM known WHERE author_id = ? AND active = 1').bind(tgId),
+      this.db.prepare("SELECT stage, added, note, bday, phone FROM known WHERE author_id = ? AND active = 1 UNION ALL SELECT m.stage, k.added, k.note, k.bday, k.phone FROM known_mine m JOIN known k ON k.id = m.known_id WHERE m.tg_id = ? AND k.active = 1 AND COALESCE(k.author_id, '') <> ?").bind(tgId, tgId, tgId),
       this.db.prepare("SELECT COUNT(*) AS n, MAX(count) AS mx, COUNT(DISTINCT team_id) AS teams FROM reports WHERE author_id = ? AND type = 'club' AND COALESCE(mode, '') <> 'none'").bind(tgId),
       this.db.prepare("SELECT COUNT(*) AS n FROM rsvp WHERE tg_id = ? AND COALESCE(ans, 'yes') = 'yes'").bind(tgId),
       this.db.prepare("SELECT COUNT(*) AS n FROM task_people WHERE tg_id = ? AND status = 'done'").bind(tgId),
@@ -471,6 +472,12 @@ class Store {
   async loadKnownMine(tgId) {
     const rs = await this.db.prepare('SELECT * FROM known WHERE author_id = ?').bind(tgId).all();
     this.knownMine = rs.results || [];
+  }
+  // підлітки, яких я додав(ла) у свій список з команди, — зі своїм етапом
+  async loadKnownLinks(tgId) {
+    const rs = await this.db.prepare('SELECT k.*, m.stage AS my_stage FROM known_mine m JOIN known k ON k.id = m.known_id WHERE m.tg_id = ?').bind(tgId).all();
+    this.knownLinked = rs.results || [];
+    this.knownLinks = {}; this.knownLinked.forEach((r) => { this.knownLinks[r.id] = r.my_stage || 'meet'; });
   }
   async loadKnownRow(id) {
     this.knownRow = await this.db.prepare('SELECT * FROM known WHERE id = ?').bind(id).first();
@@ -699,7 +706,7 @@ function insertRole_(row) {
 // ── архів видалень: усе, що прибирають у застосунку, лишається копією в таблиці trash ──
 // переглядає лише власник застосунку (у «Ще»), а скрипт на Диску копіює в таблицю «🗑 Архів видалень»
 const TRASH_CATS = [['people', 'Склад і ролі'], ['known', 'Знані'], ['reports', 'Звіти за клуб'], ['finance', 'Фінанси'], ['events', 'Події'], ['tasks', 'Задачі'], ['polls', 'Опитування'],
-  ['resources', 'Ресурси'], ['ideas', 'Кошик ідей'], ['bank', 'Банк ідей'], ['teams', 'Команди'], ['ws', 'Робочий простір']];
+  ['resources', 'Ресурси'], ['ideas', 'Кошик ідей'], ['bank', 'Банк ідей'], ['teams', 'Команди'], ['ws', 'Робочий простір'], ['plans', 'Архів клубу']];
 function trash_(c, cat, title, data, extra) {
   const x = extra || {};
   let js = '';
@@ -1443,6 +1450,12 @@ API.saveReport = function (c, d) {
   S.run('INSERT INTO reports (' + keys.join(', ') + ') VALUES (' + keys.map(() => '?').join(',') + ')', keys.map((k) => row[k]));
   S.log.push(logFromRow(row));
   });
+  // клуб: «Я був(ла) на клубі» — відмітка автору за тиждень клубу (не вказано — як раніше, був)
+  if (type === 'club' && !none) {
+    const was = d.iWas === undefined ? 1 : d.iWas ? 1 : 0;
+    S.run('INSERT INTO checkins (tg_id, week, club, mg, kr, updated) VALUES (?,?,?,0,0,?) ON CONFLICT (tg_id, week) DO UPDATE SET club = excluded.club, updated = excluded.updated', [c.id, week, was, nowIso()]);
+    if (week === weekKey_(new Date())) S.ck = Object.assign({ club: 0, mg: 0, kr: 0 }, S.ck || {}, { club: was });
+  }
   return { week: weekStatus_(c), myWeek: myWeek_(c) };
 };
 
@@ -1537,8 +1550,8 @@ function myWeek_(c) {
   const wk = weekKey_(new Date());
   const rows = loadLog_().filter((r) => r.week === wk);
   const ck = S.ck || {};
-  // присутність на клубі: відмітка в звіті клубу або сам вніс звіт (капітан, адмін) і клуб був
-  const att = rows.some((r) => r.type === 'club' && r.mode !== MODE.none && ((',' + (r.attendees || '') + ',').indexOf(',' + c.id + ',') >= 0 || r.authorId === c.id));
+  // присутність на клубі: відмітка в звіті клубу або власна відмітка (той, хто вносить звіт, відмічає себе галочкою «Я був(ла) на клубі»)
+  const att = rows.some((r) => r.type === 'club' && r.mode !== MODE.none && (',' + (r.attendees || '') + ',').indexOf(',' + c.id + ',') >= 0);
   // мала група й КР — це звіти, їх може бути кілька за тиждень: рахуємо
   const mine = (t) => dd_(rows.filter((r) => r.type === t && r.authorId === c.id && r.mode !== MODE.none));
   const mg = mine('mg'), kr = mine('kr');
@@ -1758,14 +1771,33 @@ API.knownList = function (c, d) {
     rows = (S.knownMine || []).filter((r) => r.active && canRowView_(c, r));
     const have = {}; rows.forEach((r) => { have[r.id] = true; });
     Object.keys(S.known || {}).forEach((t) => (S.known[t] || []).forEach((r) => { if (r.active && !have[r.id] && leaderWho_(r.leader, r.team_id).indexOf(c.id) >= 0 && canRowView_(c, r)) { rows.push(r); have[r.id] = true; } }));
+    (S.knownLinked || []).forEach((r) => { if (r.active && !have[r.id] && canRowView_(c, r)) { rows.push(r); have[r.id] = true; } });
   }
   else {
     const teams = pickTeams_(c, d, canKnown_);
     if (!teams.length) deny_();
     rows = [].concat.apply([], teams.map((id) => (S.known[id] || []).filter((r) => r.active)));
   }
-  return rows.map((r) => Object.assign(knownOut_(r), { teamId: r.team_id || '', team: r.team_id ? (st.team[r.team_id] || {}).name || '' : NO_TEAM, canEdit: canRowEdit_(c, r) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const L = S.knownLinks || {};
+  return rows.map((r) => {
+    const o = Object.assign(knownOut_(r), { teamId: r.team_id || '', team: r.team_id ? (st.team[r.team_id] || {}).name || '' : NO_TEAM, canEdit: canRowEdit_(c, r), myStage: L[r.id] || '' });
+    if (d.mine && L[r.id]) { o.teamStage = o.stage; o.stage = L[r.id]; o.link = true; } // у «Моєму списку» — мій етап
+    return o;
+  }).sort((a, b) => a.name.localeCompare(b.name));
+};
+// додати підлітка з команди в «Мій список» (зі своїм етапом) або прибрати звідти; stage '' — прибрати
+API.knownMy = function (c, d) {
+  const rows = (S.knownRows || []).filter((r) => r.active);
+  if (!rows.length) bad_('Нікого не вибрано.');
+  if (rows.some((r) => !canRowView_(c, r))) deny_();
+  const stage = str_(d.stage);
+  if (stage && !stageOk_(stage)) bad_('Невідомий етап.');
+  const now = nowIso();
+  rows.forEach((r) => {
+    if (!stage) S.run('DELETE FROM known_mine WHERE known_id = ? AND tg_id = ?', [r.id, c.id]);
+    else S.run('INSERT INTO known_mine (known_id, tg_id, stage, added) VALUES (?,?,?,?) ON CONFLICT (known_id, tg_id) DO UPDATE SET stage = excluded.stage', [r.id, c.id, stage, now]);
+  });
+  return { n: rows.length };
 };
 
 // кого з учасників команди вказано в «Хто з лідерів веде» (там може бути кілька імен через кому).
@@ -3667,9 +3699,42 @@ function planRow_(p) {
 function planInsert_(p) { const row = planRow_(p), k = Object.keys(row); S.run('INSERT INTO club_plans (' + k.join(', ') + ') VALUES (' + k.map(() => '?').join(',') + ')', k.map((x) => row[x])); (S.plans = S.plans || []).push(p); }
 function planUpdate_(p) { const row = planRow_(p), k = Object.keys(row).filter((x) => x !== 'id'); S.run('UPDATE club_plans SET ' + k.map((x) => x + ' = ?').join(', ') + ' WHERE id = ?', k.map((x) => row[x]).concat([p.id])); }
 // наступний клуб: ролі (і відповідальні) підтягуються з попереднього; якщо клубу не було — і тема з проповідником теж
+// у дубля (той самий клуб) береться все, що заповнено новіше; порожнє не затирає
+function planMerge_(base, extra) {
+  ['topic', 'sermon', 'preacher', 'scripture', 'note', 'format', 'special'].forEach((k) => { if (extra[k]) base[k] = extra[k]; });
+  if ((extra.program || []).length) base.program = extra.program;
+  if ((extra.roles || []).some((r) => (r.who || []).length || r.text)) base.roles = extra.roles;
+}
+function planDrop_(p) { S.run('DELETE FROM club_plans WHERE id = ?', [p.id]); S.plans = (S.plans || []).filter((x) => x !== p); }
+// прибрати наявні дублі: кілька архівних записів за той самий тиждень, кілька відкритих планів
+function planDedupe_(teamId) {
+  const L = (S.plans || []).filter((x) => x.teamId === teamId);
+  const by = {};
+  L.filter((x) => x.status !== 'plan').forEach((x) => { const k = weekKey_(x.date); (by[k] = by[k] || []).push(x); });
+  Object.keys(by).forEach((k) => {
+    const g = by[k];
+    if (g.length < 2) return;
+    g.sort((a, b) => (String(a.updated) < String(b.updated) ? -1 : 1));
+    const base = g[g.length - 1];
+    g.slice(0, -1).reverse().forEach((x) => { ['topic', 'sermon', 'preacher', 'scripture', 'note'].forEach((f) => { if (!base[f] && x[f]) base[f] = x[f]; }); if (!(base.program || []).length && (x.program || []).length) base.program = x.program; planDrop_(x); });
+    planUpdate_(base);
+  });
+  // відкритих планів має бути один: зайві порожні прибираємо; план на тиждень, що вже в архіві, теж зливаємо в архів
+  const open = (S.plans || []).filter((x) => x.teamId === teamId && x.status === 'plan');
+  const done = {}; (S.plans || []).filter((x) => x.teamId === teamId && x.status !== 'plan').forEach((x) => { done[weekKey_(x.date)] = x; });
+  const empty = (x) => !x.topic && !x.sermon && !x.preacher && !x.scripture && !x.note && !(x.program || []).length;
+  if (open.length > 1) {
+    const keep = open.filter((x) => !empty(x)).sort((a, b) => (a.date < b.date ? -1 : 1))[0] || open.sort((a, b) => (a.date < b.date ? -1 : 1))[0];
+    open.filter((x) => x !== keep && empty(x)).forEach(planDrop_);
+  }
+}
 function planNext_(teamId, prev, c) {
+  const exist = (S.plans || []).filter((x) => x.teamId === teamId && x.status === 'plan')[0];
+  if (exist) return exist; // відкритий план уже є (подвійне натискання, паралельний запит) — другий не створюємо
   const carry = prev && prev.status === 'none';
-  const p = { id: uid_(), teamId: teamId, date: nextClubDate_(teamId, prev ? prev.date : ''), topic: carry ? prev.topic : '', sermon: carry ? prev.sermon || '' : '', preacher: carry ? prev.preacher : '', scripture: carry ? prev.scripture : '',
+  // наступний — після найпізнішого клубу в архіві (щоб не потрапити на тиждень, який уже проведено)
+  const lastD = (S.plans || []).filter((x) => x.teamId === teamId && x.status !== 'plan').map((x) => x.date).concat(prev ? [prev.date] : []).sort().pop() || '';
+  const p = { id: uid_(), teamId: teamId, date: nextClubDate_(teamId, lastD), topic: carry ? prev.topic : '', sermon: carry ? prev.sermon || '' : '', preacher: carry ? prev.preacher : '', scripture: carry ? prev.scripture : '',
     program: carry ? (prev.program || []).map((x) => Object.assign({}, x)) : [],
     roles: prev ? (prev.roles || []).map((r) => ({ name: r.name, who: (r.who || []).slice(), text: r.text || '' })) : [], note: '', status: 'plan', report: null, reportId: '',
     created: nowIso(), updated: nowIso(), authorId: c ? c.id : '' };
@@ -3688,6 +3753,19 @@ function planSync_(teamId) {
   planArchive_(p, r, { id: r.authorId, name: r.author });
 }
 function planArchive_(p, r, who) {
+  // за цей тиждень у архіві вже є клуб (звіт виправили або дали вдруге) — не дублюємо: доповнюємо той запис і прибираємо цей план
+  const wk = weekKey_(r.date || p.date);
+  const twin = (S.plans || []).filter((x) => x !== p && x.teamId === p.teamId && x.status !== 'plan' && (x.reportId === r.id || weekKey_(x.date) === wk))[0];
+  if (twin) {
+    planMerge_(twin, p);
+    const none2 = r.mode === MODE.none;
+    twin.status = none2 ? 'none' : 'done';
+    twin.report = none2 ? { none: true, note: r.note || '' } : { teens: r.count, newT: r.newT, leaders: r.leaders, parents: r.parents, note: r.note || '' };
+    twin.reportId = r.id; twin.date = r.date || twin.date; twin.doneBy = (who && who.name) || twin.doneBy; twin.updated = nowIso();
+    planUpdate_(twin);
+    planDrop_(p);
+    return openPlan_(p.teamId) || planNext_(p.teamId, twin, null);
+  }
   const none = r.mode === MODE.none;
   p.status = none ? 'none' : 'done';
   p.report = none ? { none: true, note: r.note || '' } : { teens: r.count, newT: r.newT, leaders: r.leaders, parents: r.parents, note: r.note || '' };
@@ -3725,6 +3803,7 @@ API.clubPage = function (c, d) {
   if (!team) bad_('Команду не знайдено.');
   const can = clubPlanCan_(c, teamId);
   if (!can.view) deny_('План клубу бачать учасники команди та її керівники.');
+  planDedupe_(teamId);
   planSync_(teamId);
   const people = teamPeople_(teamId);
   let plan = openPlan_(teamId);
@@ -3784,6 +3863,16 @@ API.clubPlanSave = function (c, d) {
   people.forEach((x) => { ok[x.id] = true; });
   const roles = (Array.isArray(d.roles) ? d.roles : []).slice(0, 40).map((r) => ({ name: clip_((r && r.name) || '').slice(0, 80), text: clip_((r && r.text) || '').slice(0, 120),
     who: uniq_((Array.isArray(r && r.who) ? r.who : []).map(String).filter((id) => ok[id])).slice(0, 12) })).filter((r) => r.name);
+  // запис з архіву: міняємо зміст (тема, проповідь, програма, ролі, нотатка), а дату й звіт — ні
+  const arch = d.archId ? (S.plans || []).filter((x) => x.id === str_(d.archId) && x.teamId === teamId && x.status !== 'plan')[0] : null;
+  if (d.archId && !arch) bad_('Цього клубу в архіві вже немає — онови сторінку.');
+  if (arch) {
+    Object.assign(arch, { topic: clip_(d.topic || '').slice(0, 200), preacher: clip_(d.preacher || '').slice(0, 100), scripture: clip_(d.scripture || '').slice(0, 120),
+      note: clip_(d.note || '').slice(0, 1000), roles: roles, sermon: clip_(d.sermon).slice(0, 200), format: fmtOf_(d.format), special: CLUB_SPECIAL[d.special] ? d.special : '',
+      program: (Array.isArray(d.program) ? d.program : []).slice(0, 40).map((g) => ({ kind: PROG_KINDS.indexOf(g && g.kind) >= 0 ? g.kind : 'other', name: clip_(g && g.name).slice(0, 120), desc: clip_(g && g.desc).slice(0, 600) })).filter((g) => g.name), updated: nowIso() });
+    planUpdate_(arch);
+    return { id: arch.id, date: arch.date, arch: true };
+  }
   let p = openPlan_(teamId);
   if (d.id && p && p.id !== str_(d.id)) bad_('План уже змінився — онови сторінку.');
   const isNew = !p;
@@ -3799,6 +3888,17 @@ API.clubPlanSave = function (c, d) {
   if (isNew) planInsert_(p); else planUpdate_(p);
   return { id: p.id, date: p.date };
 };
+// прибрати запис з архіву клубу (сам звіт у статистиці лишається — його міняють у «Мої останні внесені»)
+API.clubPlanDel = function (c, d) {
+  const teamId = str_(d.teamId);
+  const can = clubPlanCan_(c, teamId);
+  if (!(can.report || can.date)) deny_('Прибирати клуби з архіву можуть капітан і адмін команди.');
+  const p = (S.plans || []).filter((x) => x.id === str_(d.id) && x.teamId === teamId && x.status !== 'plan')[0];
+  if (!p) bad_('Цього клубу в архіві вже немає.');
+  trash_(c, 'plans', 'Клуб ' + p.date + (p.topic ? ' · ' + p.topic : ''), planRow_(p), { info: 'прибрано з архіву клубу', teamId: teamId });
+  planDrop_(p);
+  return { ok: true };
+};
 API.clubPlanDone = function (c, d) {
   const teamId = str_(d.teamId);
   const can = clubPlanCan_(c, teamId);
@@ -3807,7 +3907,7 @@ API.clubPlanDone = function (c, d) {
   if (!p || (d.id && p.id !== str_(d.id))) bad_('Спершу збережи план клубу.');
   const today = kyivDay(new Date());
   if (p.date > today) bad_('Клуб ще попереду (' + p.date + '). Звіт можна дати в день клубу або пізніше.');
-  API.saveReport(c, { type: 'club', teamId: teamId, mode: d.none ? 'none' : 'event', date: p.date, teens: d.teens, newT: d.newT, leaders: d.leaders, parents: d.parents, note: d.note });
+  API.saveReport(c, { type: 'club', teamId: teamId, mode: d.none ? 'none' : 'event', date: p.date, teens: d.teens, newT: d.newT, leaders: d.leaders, parents: d.parents, note: d.note, iWas: d.iWas });
   const r = S.log.filter((x) => x.type === 'club' && x.teamId === teamId && x.authorId === c.id).slice(-1)[0];
   const next = planArchive_(p, r, { id: c.id, name: c.name });
   return { next: { id: next.id, date: next.date } };

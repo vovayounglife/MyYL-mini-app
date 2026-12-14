@@ -1322,6 +1322,22 @@ ok(r.ok && !r.data.recent.length, 'статистика: офіс по Укра�
   p = await api(CAP, 'clubPage', { teamId: tid });
   ok(p.data.archive.length === 2 && p.data.archive[0].date === nd && p.data.archive[0].report.teens === 11 && p.data.plan.date === plus(nd, 7), 'звіт через «Внести» → план сам в архіві');
   r = await api(CAP, 'clubPlanSave', { teamId: tid, id: 'старий', topic: 'x' }); ok(!r.ok, 'наш клуб: застарілий план не перезаписує');
+  // план наступного клубу заповнили темою вже проведеного й дали звіт на ту саму дату — в архіві без дубля
+  {
+    const nA = p.data.archive.length, d0 = today;
+    await api(CAP, 'clubPlanSave', { teamId: tid, id: p.data.plan.id, date: d0, topic: 'Блудний син (виправлено)' });
+    r = await api(CAP, 'clubPlanDone', { teamId: tid, teens: 21, leaders: 6 });
+    const q = await api(CAP, 'clubPage', { teamId: tid });
+    const a0 = q.data.archive.filter((x) => x.date === d0);
+    ok(r.ok && q.data.archive.length === nA && a0.length === 1 && a0[0].topic === 'Блудний син (виправлено)' && a0[0].report.teens === 21 && a0[0].program.length === 5 && q.data.plan.date === plus(nd, 7),
+      'архів клубу: той самий тиждень — один запис, тему доповнено, програма лишилась; наступний — після останнього');
+    // редагування запису в архіві
+    r = await api(LEAD, 'clubPlanSave', Object.assign({}, a0[0], { teamId: tid, archId: a0[0].id, topic: 'Блудний син', preacher: 'Петро', roles: a0[0].roles.map((x) => ({ name: x.name, text: x.text, who: x.who.map((w) => w.id) })) }));
+    const q2 = await api(CAP, 'clubPage', { teamId: tid });
+    const e0 = q2.data.archive.filter((x) => x.id === a0[0].id)[0];
+    ok(r.ok && e0 && e0.preacher === 'Петро' && e0.date === d0 && e0.report.teens === 21 && q2.data.plan.id === q.data.plan.id, 'архів клубу: зміст можна виправити, звіт і дата лишаються');
+    p = q2;
+  }
   // оцінка клубу і тематичний клуб
   ok(p.data.rate && p.data.rate.planId === p.data.archive[0].id && p.data.rate.games.length === 2, 'оцінити клуб: останній проведений, дві гри');
   r = await api(LEAD, 'clubRate', { teamId: tid, planId: p.data.rate.planId, club: 5, games: { 0: 5, 1: 3 }, note: 'Більше часу на гру' });
@@ -1396,6 +1412,31 @@ ok(r.ok && !r.data.recent.length, 'статистика: офіс по Укра�
   const n = (k) => (a.data.cats.find((x) => x.key === k) || {}).n || 0;
   ok(a.ok && n('ideas') >= 3 && n('bank') >= 1 && n('reports') >= 0, 'архів видалень: кошик ідей і банк потрапили в архів (' + a.data.cats.filter((x) => x.n).map((x) => x.key + ':' + x.n).join(', ') + ')');
   r = await api(CAP, 'trashList', {}); ok(!r.ok, 'архів видалень: бачить лише власник');
+{
+  const tid = capTeam.id;
+  let p = await api(CAP, 'clubPage', { teamId: tid });
+  const last = p.data.archive[p.data.archive.length - 1];
+  let r = await api(SUG, 'clubPlanDel', { teamId: tid, id: last.id }); ok(!r.ok, 'архів клубу: сахарок не прибирає');
+  r = await api(CAP, 'clubPlanDel', { teamId: tid, id: last.id });
+  p = await api(CAP, 'clubPage', { teamId: tid });
+  ok(r.ok && !p.data.archive.some((x) => x.id === last.id) && (await api(VOVA, 'trashList', { cat: 'plans' })).data.cats.find((x) => x.key === 'plans').n === 1, 'архів клубу: капітан прибрав запис (в архів видалень)');
+  // «Я був(ла) на клубі»: автор звіту відмічає себе сам
+  r = await api(CAP, 'saveReport', { type: 'club', teamId: tid, mode: 'event', teens: 4, iWas: false });
+  ok(r.ok && !r.data.myWeek.items.find((x) => x.key === 'club').on, 'клуб: вніс звіт, але не був — у «Мій тиждень» не відмічено');
+  r = await api(CAP, 'saveReport', { type: 'club', teamId: tid, mode: 'event', teens: 5, iWas: true });
+  ok(r.ok && r.data.myWeek.items.find((x) => x.key === 'club').on, 'клуб: вніс звіт і був — відмічено');
+  // знані: підлітка з команди — у свій список зі своїм етапом
+  const kl = (await api(CAP, 'knownList', { units: ['t:' + tid] })).data;
+  const mineBefore = (await api(CAP, 'knownList', { mine: true })).data.map((x) => x.id);
+  const kx = kl.find((x) => mineBefore.indexOf(x.id) < 0) || kl[0];
+  r = await api(CAP, 'knownMy', { ids: [kx.id], stage: 'friends' });
+  let mm = (await api(CAP, 'knownList', { mine: true })).data.find((x) => x.id === kx.id);
+  const tm = (await api(CAP, 'knownList', { units: ['t:' + tid] })).data.find((x) => x.id === kx.id);
+  ok(r.ok && mm && mm.stage === 'friends' && mm.link && tm.stage === kx.stage && tm.myStage === 'friends', 'знані: додано в «Мій список» зі своїм етапом, у команді етап не змінився');
+  r = await api(CAP, 'knownMy', { ids: [kx.id], stage: '' });
+  mm = (await api(CAP, 'knownList', { mine: true })).data.find((x) => x.id === kx.id);
+  ok(r.ok && (!mm || !mm.link), 'знані: прибрано з «Мого списку»');
+}
   const kl = await api(LEAD, 'knownList', { teamId: capTeam.id });
   const kx = kl.data.find((x) => x.name === 'Нова Знайома');
   r = await api(LEAD, 'knownArchive', { teamId: capTeam.id, id: kx && kx.id });
