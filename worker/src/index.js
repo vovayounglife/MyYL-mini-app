@@ -343,7 +343,9 @@ class Store {
     const b = { ver: ver, settings: {}, perms: {} };
     perms.forEach((r) => { b.perms[r.unit + '|' + r.role_key + '|' + r.perm] = Number(r.val) ? 1 : 0; });
     b.regions = regions.map((r) => ({ id: r.id, name: r.name }));
-    b.areas = areas.map((r) => ({ id: r.id, regionId: r.region_id, name: r.name }));
+    // запропоновані ерії (чекають підтвердження) — не в списках структури, але їх можна знайти за id
+    b.areas = areas.filter((r) => r.state !== 'pending').map((r) => ({ id: r.id, regionId: r.region_id, name: r.name }));
+    b.areasPending = areas.filter((r) => r.state === 'pending').map((r) => ({ id: r.id, regionId: r.region_id, name: r.name, pending: true }));
     b.teams = teams.map((r) => ({ id: r.id, areaId: r.area_id, name: r.name, state: r.state, active: r.state === 'active', known: Number(r.known) || 0, dir: r.dir || '', founded: r.founded || '', phase: TEAM_PHASE[r.phase] ? r.phase : 'active', info: (() => { try { return r.info ? JSON.parse(r.info) : {}; } catch (e) { return {}; } })() }));
     b.people = {};
     people.forEach((r) => { b.people[r.tg_id] = personFromRow(r); });
@@ -607,6 +609,7 @@ function indexBase(b) {
   b.region = {}; b.area = {}; b.team = {};
   b.regions.forEach((x) => { b.region[x.id] = x; });
   b.areas.forEach((x) => { b.area[x.id] = x; });
+  (b.areasPending || []).forEach((x) => { b.area[x.id] = x; });
   b.teams.forEach((x) => { b.team[x.id] = x; });
   b.teamRegion = (teamId) => { const t = b.team[teamId]; return t && b.area[t.areaId] ? b.area[t.areaId].regionId : ''; };
 }
@@ -788,6 +791,47 @@ function createTeam_(areaId, name, active) {
 function activateTeam_(teamId) {
   const t = S.b.team[teamId];
   if (t && !t.active) { S.run("UPDATE teams SET state = 'active' WHERE id = ?", [teamId], true); t.state = 'active'; t.active = true; }
+  if (t) activateArea_(t.areaId);
+}
+// запропонована ерія (нова при реєстрації) — до підтвердження її немає в структурі
+function createArea_(regionId, name) {
+  const st = loadStruct_();
+  const nm = clip_(name).slice(0, 60);
+  const same = (x) => x.regionId === regionId && x.name.toLowerCase() === nm.toLowerCase();
+  const had = st.areas.filter(same)[0] || (st.areasPending || []).filter(same)[0];
+  if (had) return had.id;
+  const id = uid_();
+  S.run("INSERT INTO areas (id, region_id, name, state) VALUES (?,?,?,'pending')", [id, regionId, nm], true);
+  const a = { id: id, regionId: regionId, name: nm, pending: true };
+  st.areasPending = st.areasPending || []; st.areasPending.push(a); st.area[id] = a;
+  return id;
+}
+function activateArea_(areaId) {
+  const st = loadStruct_(), a = st.area[areaId];
+  if (!a || !a.pending) return;
+  S.run("UPDATE areas SET state = 'active' WHERE id = ?", [areaId], true);
+  delete a.pending;
+  st.areasPending = (st.areasPending || []).filter((x) => x !== a); st.areas.push(a);
+}
+// заявку відхилено — запропоновані ерія/команда, на які більше ніхто не чекає, прибираємо
+function dropProposed_(r) {
+  const st = loadStruct_();
+  const live = (pred) => loadRoles_().some((x) => (x.status === ST.ACTIVE || x.status === ST.PENDING) && pred(x));
+  let areaId = r.level === 'area' ? r.unitId : '';
+  if (r.level === 'team') {
+    const t = st.team[r.unitId];
+    if (!t) return;
+    areaId = t.areaId;
+    if (!t.active && !live((x) => x.level === 'team' && x.unitId === t.id)) {
+      S.run('DELETE FROM teams WHERE id = ? AND state = ?', [t.id, 'pending'], true);
+      st.teams = st.teams.filter((x) => x !== t); delete st.team[t.id];
+    }
+  }
+  const a = st.area[areaId];
+  if (a && a.pending && !st.teams.some((t) => t.areaId === a.id) && !live((x) => x.level === 'area' && x.unitId === a.id)) {
+    S.run("DELETE FROM areas WHERE id = ? AND state = 'pending'", [a.id], true);
+    st.areasPending = (st.areasPending || []).filter((x) => x !== a); delete st.area[a.id];
+  }
 }
 
 // ───────────────────────────── КОНТЕКСТ І ПРАВА ─────────────────────────────
@@ -1259,14 +1303,23 @@ API.requestRoles = function (c, d) {
 function requestRoles_(c, d) {
   const st = loadStruct_();
   let teamId = str_(d.teamId);
-  const areaId = str_(d.areaId);
+  let areaId = str_(d.areaId);
   const regionId = str_(d.regionId) || (st.area[areaId] || {}).regionId || '';
   const keys = (d.roles || []).map(String).filter((k) => roleDef_(k) && k !== 'SUPER' && !roleDef_(k).hidden);
   if (!keys.length) bad_('Обери хоча б одну роль.');
+  const sup = isSuper_(c);
   const needTeam = keys.some((k) => roleDef_(k).level === 'team');
   if (needTeam && teamId && !st.team[teamId]) bad_('Команду не знайдено.');
   if (!isSuper_(c) && keys.some((k) => roleDef_(k).rank <= RANK.GMAIL) && !/@/.test(str_(d.email) || (getPerson_(c.id) || {}).email || '')) {
     bad_('Для ролі Капітан і вище вкажи Gmail — на нього відкриється доступ до таблиць.');
+  }
+  // ерії немає в списку — пропонуємо нову (зʼявиться, коли заявку підтвердять)
+  const needArea = needTeam || keys.some((k) => roleDef_(k).level === 'area');
+  if (needArea && !areaId && str_(d.newAreaName)) {
+    if (!st.region[regionId]) bad_('Обери регіон.');
+    if (str_(d.newAreaName).length < 2) bad_('Впиши назву ерії.');
+    areaId = createArea_(regionId, str_(d.newAreaName));
+    if (sup) activateArea_(areaId);
   }
   if (needTeam && !teamId) {
     const newName = str_(d.newTeamName);
@@ -1277,7 +1330,6 @@ function requestRoles_(c, d) {
   if (d.email) savePerson_(c, { email: d.email });
   const existing = loadRoles_().filter((r) => r.tgId === c.id && (r.status === ST.ACTIVE || r.status === ST.PENDING));
   const created = [];
-  const sup = isSuper_(c);
   keys.forEach((k) => {
     const def = roleDef_(k);
     const unitId = def.level === 'team' ? teamId : def.level === 'area' ? areaId : def.level === 'region' ? regionId : '';
@@ -1285,13 +1337,14 @@ function requestRoles_(c, d) {
     if (existing.some((r) => r.key === k && r.unitId === unitId)) return;
     // власник не чекає на підтвердження власних ролей
     if (sup && def.level === 'team') activateTeam_(unitId);
+    if (sup && def.level === 'area') activateArea_(unitId);
     const row = { id: uid_(), tgId: c.id, name: c.name, key: k, level: def.level, unitId: unitId, status: sup ? ST.ACTIVE : ST.PENDING, decidedBy: sup ? c.name : '', decided: sup ? nowIso() : '', title: def.titled ? clip_(((d.titles || {})[k] || '')).slice(0, 120) : '' };
     insertRole_(row);
     created.push(row.id);
   });
   if (sup) return { status: 'active', approvers: '' };
   if (created.length) notifyApprovers_(c, created);
-  return { status: 'pending', approvers: pendingApproversText_(ctx_(c.tg)) };
+  return { status: 'pending', approvers: pendingApproversText_(ctx_(c.tg)), proposed: unitProposed_(areaId, teamId) };
 }
 
 API.requests = function (c) {
@@ -1302,6 +1355,8 @@ API.requests = function (c) {
     const person = getPerson_(r.tgId);
     if (person) { p.username = person.username; p.phone = person.phone; p.name = person.name || p.name; }
     const o = roleOut_(r);
+    o.proposed = roleProposed_(r);
+    o.unitPath = r.level === 'team' ? ((loadStruct_().area[(loadStruct_().team[r.unitId] || {}).areaId] || {}).name || '') : '';
     o.primary = primaryApprovers_(r).indexOf(c.id) >= 0;
     if (o.primary) p.primary = true;
     p.roles.push(o);
@@ -1329,6 +1384,20 @@ API.roleTitle = function (c, d) {
   return { label: r.label };
 };
 
+// що з цього — нове (запропоноване при реєстрації): для заявки й повідомлень
+function unitProposed_(areaId, teamId) {
+  const st = loadStruct_();
+  const out = [];
+  if (st.area[areaId] && st.area[areaId].pending) out.push('нова ерія «' + st.area[areaId].name + '»');
+  if (st.team[teamId] && !st.team[teamId].active) out.push('нова команда «' + st.team[teamId].name + '»');
+  return out;
+}
+function roleProposed_(r) {
+  const st = loadStruct_();
+  if (r.level === 'area') return unitProposed_(r.unitId, '');
+  if (r.level === 'team') return unitProposed_((st.team[r.unitId] || {}).areaId, r.unitId);
+  return [];
+}
 API.decide = function (c, d) {
   const ids = (d.roleIds || []).map(String);
   const approve = !!d.approve;
@@ -1337,7 +1406,9 @@ API.decide = function (c, d) {
     if (!canDecide_(c, r)) deny_('Ти не можеш вирішувати щодо ролі «' + r.label + '».');
     if (approve && d.titles && d.titles[r.id] != null && (roleDef_(r.key) || {}).titled) setRoleTitle_(r, d.titles[r.id]);
     if (approve && r.level === 'team') activateTeam_(r.unitId);
+    if (approve && r.level === 'area') activateArea_(r.unitId);
     setRoleStatus_(r, approve ? ST.ACTIVE : ST.REJECTED, c.name);
+    if (!approve) dropProposed_(r);
     done.push(r);
   });
   if (!done.length) return { done: 0 };
@@ -4565,8 +4636,12 @@ function notifyApprovers_(c, roleIds) {
   const rows = loadRoles_().filter((r) => roleIds.indexOf(r.id) >= 0);
   const who = {};
   rows.forEach((r) => primaryApprovers_(r).forEach((id) => { who[id] = true; }));
+  const prop = uniq_([].concat.apply([], rows.map(roleProposed_)));
+  // нову ерію завжди бачить і власник — він вирішує, чи створювати (нову команду в наявній ерії — як і раніше, її керівник)
+  if (prop.some((x) => /ерія/.test(x))) loadRoles_().filter((r) => r.status === ST.ACTIVE && r.key === 'SUPER' && isReal_(r.tgId)).forEach((r) => { who[r.tgId] = true; });
   const text = '🆕 <b>Нова заявка</b>\n' + esc_(c.name) + (c.tg.username ? ' (@' + esc_(c.tg.username) + ')' : '') + '\n' +
-    rows.map((r) => '• ' + esc_(r.label) + ' · ' + esc_(unitName_(r.level, r.unitId))).join('\n');
+    rows.map((r) => '• ' + esc_(r.label) + ' · ' + esc_(unitName_(r.level, r.unitId))).join('\n') +
+    (prop.length ? '\n\n✨ Пропонує додати: ' + esc_(prop.join(', ')) + '. Якщо підтвердиш — вони зʼявляться в структурі.' : '');
   Object.keys(who).filter((id) => wants_(id, 'requests')).forEach((id) => sendApp_(id, text, 'Розглянути', 'requests'));
 }
 

@@ -1481,6 +1481,30 @@ function uniqK(a) { return [...new Set(a)].join(', '); }
   const st = await api(VOVA, 'stats', { units: ['t:' + ntId], cat: 'mg', period: 'custom', from: '2020-01-01', to: '2030-01-01' });
   ok(r.ok && newKnown.indexOf('Тест Перехід') >= 0 && st.ok && Number(st.data.kpis[0].v) >= 1, 'нова команда: уся статистика людини перейшла туди (' + newKnown.length + ' знаних, МГ ' + (st.data && st.data.kpis[0].v) + ')');
 }
+// людина з іншого регіону пропонує нову ерію й команду — ерія зʼявляється лише після підтвердження
+{
+  const NEWA = { id: 601, first_name: 'Нова', last_name: 'Ерія' }, NEWB = { id: 602, first_name: 'Друга' };
+  sent.length = 0;
+  r = await api(NEWA, 'register', { name: 'Нова Ерія', roles: ['LEADER'], regionId: 'r1', newAreaName: 'Хмельницький', newTeamName: 'Світанок' });
+  let st = (await api(VOVA, 'me')).data.structure;
+  ok(r.ok && r.data.status === 'pending' && r.data.proposed.length === 2 && !st.areas.some((a) => a.name === 'Хмельницький') && !st.teams.some((t) => t.name === 'Світанок'), 'нова ерія: запропонована, у структурі ще немає');
+  ok(sent.some((x) => x.chat_id === '1' && /Пропонує додати: нова ерія «Хмельницький»/.test(x.text)), 'нова ерія: власнику прийшло повідомлення');
+  let q = (await api(VOVA, 'requests')).data.find((x) => x.tgId === '601');
+  ok(q && q.roles[0].proposed.length === 2 && q.roles[0].unitPath === 'Хмельницький', 'нова ерія: у заявках видно, що пропонує ' + JSON.stringify(q && q.roles));
+  await api(VOVA, 'decide', { roleIds: q.roles.map((x) => x.id), approve: true });
+  st = (await api(VOVA, 'me')).data.structure;
+  const na = st.areas.find((a) => a.name === 'Хмельницький');
+  ok(na && na.regionId === 'r1' && st.teams.some((t) => t.name === 'Світанок' && t.areaId === na.id) && (await api(NEWA, 'me')).data.status === 'active', 'нова ерія: підтвердив — створено ерію, команду й роль');
+  // відхилено — запропонована ерія зникає
+  r = await api(NEWB, 'register', { name: 'Друга Людина', roles: ['LEADER'], regionId: 'r1', newAreaName: 'Рівне', newTeamName: 'Ранок' });
+  q = (await api(VOVA, 'requests')).data.find((x) => x.tgId === '602');
+  await api(VOVA, 'decide', { roleIds: q.roles.map((x) => x.id), approve: false });
+  r = await api(NEWB, 'register', { name: 'Друга Людина', roles: ['LEADER'], regionId: 'r1', newAreaName: 'Рівне', newTeamName: 'Ранок' });
+  q = (await api(VOVA, 'requests')).data.find((x) => x.tgId === '602');
+  ok(q && q.roles[0].proposed.length === 2, 'нова ерія: після відмови можна запропонувати знову (стара прибрана)');
+  await api(VOVA, 'decide', { roleIds: q.roles.map((x) => x.id), approve: false });
+  ok(!(await api(VOVA, 'me')).data.structure.areas.some((a) => a.name === 'Рівне'), 'нова ерія: відхилено — у структурі не зʼявилась');
+}
 console.log(fails ? '\n' + fails + ' FAILED' : '\nALL OK');
 // cron at 9:05 Kyiv today, weekly reminder set to today 9h
 const DAYS = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];

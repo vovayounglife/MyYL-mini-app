@@ -2927,7 +2927,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const card = (p) => `<div class="card col"><div class="row">${avaHtml(p.tgId, p.name, 'background:rgba(76,110,245,.18)')}
       <div class="grow"><div class="b">${esc(p.name)}</div><div class="small muted">${p.username ? '@' + esc(p.username) : ''}${p.phone ? ' · ' + esc(p.phone) : ''}</div></div></div>
       <div class="col" style="gap:4px">${p.roles.map((r) => `<label class="check" style="border:0;border-radius:12px;background:var(--soft);min-height:46px;padding:0 12px"><input type="checkbox" data-ch="reqToggle" data-id="${esc(r.id)}"${S.reqSel[r.id] ? ' checked' : ''}>
-        <span class="grow"><span class="b">${esc(r.label)}</span> <span class="small muted">· ${esc(r.unitName)}</span></span>${(me().editRoles || []).length ? `<button type="button" class="btn ghost sm" style="min-height:32px;padding:0 10px" data-a="reqEdit" data-id="${esc(r.id)}">Змінити</button>` : ''}</label>${S.reqEdit && S.reqEdit.id === r.id ? reqEditForm() : ''}${r.titled ? `<label class="f" style="padding:0 4px 6px"><span>Назва ролі — можна виправити перед підтвердженням</span><input class="in" type="text" maxlength="60" data-bind="reqTitle.${esc(r.id)}" value="${esc(S.reqTitle[r.id] != null ? S.reqTitle[r.id] : r.title)}"></label>` : ''}`).join('')}</div>
+        <span class="grow"><span class="b">${esc(r.label)}</span> <span class="small muted">· ${esc(r.unitName)}${r.unitPath ? ' (ерія ' + esc(r.unitPath) + ')' : ''}</span>${(r.proposed || []).length ? `<span class="xs" style="display:block;color:var(--accent-text);font-weight:700">✨ Пропонує: ${esc(r.proposed.join(', '))} — створиться, якщо підтвердиш</span>` : ''}</span>${(me().editRoles || []).length ? `<button type="button" class="btn ghost sm" style="min-height:32px;padding:0 10px" data-a="reqEdit" data-id="${esc(r.id)}">Змінити</button>` : ''}</label>${S.reqEdit && S.reqEdit.id === r.id ? reqEditForm() : ''}${r.titled ? `<label class="f" style="padding:0 4px 6px"><span>Назва ролі — можна виправити перед підтвердженням</span><input class="in" type="text" maxlength="60" data-bind="reqTitle.${esc(r.id)}" value="${esc(S.reqTitle[r.id] != null ? S.reqTitle[r.id] : r.title)}"></label>` : ''}`).join('')}</div>
       <div class="row"><button type="button" class="btn sec2 sm" data-a="reqDecide" data-tg="${esc(p.tgId)}" data-ok="0">Відхилити</button>
       <button type="button" class="btn teal sm grow" data-a="reqDecide" data-tg="${esc(p.tgId)}" data-ok="1">Підтвердити вибрані</button></div></div>`;
     if (!S.reqOthers) {
@@ -2967,7 +2967,14 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const areas = st.areas.filter((a) => a.regionId === o.regionId);
     const teams = st.teams.filter((t) => t.areaId === o.areaId);
     let h = `<div class="grid2"><label class="f"><span>Регіон</span><select class="in" data-ch="${prefix}Region"><option value="">Обери…</option>${st.regions.map((r) => `<option value="${esc(r.id)}"${r.id === o.regionId ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
-      <label class="f"><span>Ерія</span><select class="in" data-ch="${prefix}Area"${o.regionId ? '' : ' disabled'}><option value="">Обери…</option>${areas.map((a) => `<option value="${esc(a.id)}"${a.id === o.areaId ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></div>`;
+      <label class="f"><span>Ерія</span><select class="in" data-ch="${prefix}Area"${o.regionId ? '' : ' disabled'}><option value="">Обери…</option>${areas.map((a) => `<option value="${esc(a.id)}"${a.id === o.areaId ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}${o.regionId ? `<option value="__new"${o.areaId === '__new' ? ' selected' : ''}>+ Моєї ерії немає — запропонувати</option>` : ''}</select></label></div>`;
+    if (o.areaId === '__new') {
+      const bo = prefix === 'reg' ? 'reg' : 'roleReq';
+      h += `<div class="card col" style="gap:10px"><div class="small muted">✨ Запропонуй нову ерію і команду. Вони зʼявляться в MyYL, щойно заявку підтвердять.</div>
+        <label class="f"><span>Назва ерії (місто чи район)</span><input class="in" type="text" maxlength="60" data-bind="${bo}.newArea" value="${esc(o.newArea || '')}" placeholder="Напр., Хмельницький"></label>
+        <label class="f"><span>Назва твоєї команди <span class="muted">(якщо служиш у команді)</span></span><input class="in" type="text" maxlength="80" data-bind="${bo}.newTeam" value="${esc(o.newTeam || '')}"></label></div>`;
+      return h;
+    }
     if (o.regionId && !areas.length) h += '<div class="note small">У цьому регіоні ще не додано ерій. Якщо ти служиш на рівні регіону — переходь далі й обери роль регіону. Якщо в команді — напиши адміну, щоб додав твою ерію.</div>';
     if (o.areaId) {
       h += `<div class="f"><span>Команда</span></div><div class="card list">${teams.map((t) => `<label class="check"><input type="radio" name="${prefix}Team" data-ch="${prefix}Team" value="${esc(t.id)}"${t.id === o.teamId ? ' checked' : ''}><span class="grow">${esc(t.name)}</span></label>`).join('')}
@@ -3004,8 +3011,9 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   const officeTitle = (o) => Object.keys(o.offSel || {}).filter((k) => o.offSel[k]).concat(String(o.offOther || '').trim() ? [String(o.offOther).trim()] : []).join(', ');
   function rolePayload(o) {
     return {
-      name: o.name, phone: o.phone, email: o.email, regionId: o.regionId, areaId: o.areaId,
-      teamId: o.teamId === '__new' ? '' : o.teamId, newTeamName: o.teamId === '__new' ? o.newTeam : '',
+      name: o.name, phone: o.phone, email: o.email, regionId: o.regionId, areaId: o.areaId === '__new' ? '' : o.areaId,
+      newAreaName: o.areaId === '__new' ? String(o.newArea || '').trim() : '',
+      teamId: o.teamId === '__new' ? '' : o.teamId, newTeamName: o.teamId === '__new' ? String(o.newTeam || '').trim() : '',
       roles: Object.keys(o.roles).filter((k) => o.roles[k]),
       titles: Object.assign({}, o.titles || {}, o.roles.OFFICE ? { OFFICE: officeTitle(o) } : {}),
     };
@@ -4126,13 +4134,15 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.roleReqSend = async () => {
     const p = rolePayload(S.roleReq);
     if (!p.roles.length) return toast('Обери роль');
+    if (S.roleReq.areaId === '__new' && p.newAreaName.length < 2) return toast('Впиши назву ерії');
+    if (p.roles.some((k) => roleDef(k).level === 'team') && S.roleReq.teamId === '__new' && p.newTeamName.length < 2) return toast('Впиши назву своєї команди');
     const res = await run(() => api('requestRoles', p));
     if (res) { toast(res.status === 'active' ? 'Роль додано' : 'Заявку надіслано', 'success'); S.roleReq = null; S.me = await api('me'); S.profile = Object.assign({}, S.me.profile || {}); render(); }
   };
   ['reg', 'rr'].forEach((pre) => {
     const obj = () => (pre === 'reg' ? S.reg : S.roleReq);
     A[pre + 'Region'] = (d, el) => { const o = obj(); o.regionId = el.value; o.areaId = ''; o.teamId = ''; render(); };
-    A[pre + 'Area'] = (d, el) => { const o = obj(); o.areaId = el.value; o.teamId = ''; render(); };
+    A[pre + 'Area'] = (d, el) => { const o = obj(); o.areaId = el.value; o.teamId = el.value === '__new' ? '__new' : ''; render(); };
     A[pre + 'Team'] = (d, el) => { obj().teamId = el.value; render(); };
     A[pre + 'Role'] = (d, el) => { obj().roles[d.k] = el.checked; render(); };
     A[pre + 'Upper'] = (d, el) => { obj().upper = el.checked; render(); };
@@ -4155,7 +4165,8 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (r.step === 2) {
       if (!r.regionId && !r.office) return toast('Обери регіон або відміть «Я працюю в національному офісі»');
       if (r.regionId && !r.areaId && struct().areas.some((a) => a.regionId === r.regionId)) return toast('Обери ерію');
-      if (r.teamId === '__new' && String(r.newTeam).trim().length < 2) return toast('Впиши назву нової команди');
+      if (r.areaId === '__new' && String(r.newArea || '').trim().length < 2) return toast('Впиши назву ерії');
+      if (r.teamId === '__new' && r.areaId !== '__new' && String(r.newTeam).trim().length < 2) return toast('Впиши назву нової команди');
     }
     r.step++; render(); window.scrollTo(0, 0);
     if (r.step === 3) {
@@ -4170,6 +4181,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (r.claim) p.claim = r.claim;
     const teamRole = p.roles.some((k) => roleDef(k).level === 'team');
     if (teamRole && !r.teamId) { r.step = 2; render(); return toast('Обери команду'); }
+    if (teamRole && r.teamId === '__new' && String(r.newTeam || '').trim().length < 2) { r.step = 2; render(); return toast('Впиши назву своєї команди'); }
     if (p.roles.some((k) => roleDef(k).level === 'area') && !r.areaId) { r.step = 2; render(); return toast('Обери ерію'); }
     if (p.roles.indexOf('OFFICE') >= 0 && !p.titles.OFFICE) return toast('Обери свою посаду в національному офісі');
     if (p.roles.some((k) => roleDef(k).titled && !String(p.titles[k] || '').trim())) return toast('Напиши, як називається твоя роль в офісі');
