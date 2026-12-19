@@ -247,7 +247,6 @@
   const areaById = (id) => struct().areas.filter((a) => a.id === id)[0];
   const teamName = (id) => (teamById(id) || {}).name || '—';
   const activeRoles = () => (S.me.roles || []).filter((r) => r.status === 'активна');
-  const roleLine = () => activeRoles().map((r) => r.label + ' · ' + r.unitName).join(', ');
   const myLine = () => {
     if (S.me.user.title) return S.me.user.title;
     const r = activeRoles();
@@ -280,7 +279,6 @@
     if (S.screen === 'known' && (S.known.detail || S.known.edit)) { if (S.known.edit && S.known.detail) S.known.edit = null; else { S.known.detail = null; S.known.edit = null; } return render(); }
     if (S.screen === 'profile' && S.roleReq) { S.roleReq = null; return render(); }
     if (S.screen === 'structure' && (S.structEdit || S.structDelS)) { S.structEdit = null; S.structDelS = null; return render(); }
-    if (S.screen === 'stats' && S.stats.find) { S.stats.find = false; return render(); }
     if (S.screen === 'myyl' && myylParent()) { S.myyl.at = myylParent(); S.myyl.open = null; render(); window.scrollTo(0, 0); return; }
     if (S.screen === 'onboarding' && S.reg.step > 1) { S.reg.step--; return render(); }
     if (S.screen === 'tasks' && (S.tasks.form || S.tasks.open)) { if (S.tasks.form) S.tasks.form = null; else S.tasks.open = null; return render(); }
@@ -294,7 +292,7 @@
   }
   function canBack() {
     return S.stack.length > 0 || (S.screen === 'home' && !!S.homeEdit) || (S.screen === 'ws' && wsCanBack()) || (S.screen === 'calendar' && (S.ev || S.evForm)) || (S.screen === 'known' && (S.known.detail || S.known.edit || S.known.bulk)) ||
-      (S.screen === 'profile' && S.roleReq) || (S.screen === 'onboarding' && S.reg.step > 1) || (S.screen === 'structure' && (S.structEdit || S.structDelS)) || (S.screen === 'stats' && S.stats.find) || (S.screen === 'myyl' && !!myylParent()) || (S.screen === 'tasks' && !!(S.tasks.form || S.tasks.open)) || (S.screen === 'polls' && !!S.polls.form) || (S.screen === 'team' && !!S.team.add) || (S.screen === 'res' && !!S.res.form);
+      (S.screen === 'profile' && S.roleReq) || (S.screen === 'onboarding' && S.reg.step > 1) || (S.screen === 'structure' && (S.structEdit || S.structDelS)) || (S.screen === 'myyl' && !!myylParent()) || (S.screen === 'tasks' && !!(S.tasks.form || S.tasks.open)) || (S.screen === 'polls' && !!S.polls.form) || (S.screen === 'team' && !!S.team.add) || (S.screen === 'res' && !!S.res.form);
   }
   function myylParent() { const d = S.myyl.data; const u = d && S.myyl.at && d.units[S.myyl.at]; return u && u.parent && d.units[u.parent] ? u.parent : ''; }
   let histOn = false, histIgnore = false;
@@ -360,7 +358,7 @@
     if (screen === 'ws') wsEnter(o);
     if (screen === 'report') initReport();
     if (screen === 'structure') { S.structEdit = null; loadTree(); }
-    if (screen === 'stats') { S.stats.find = false; S.stats.showAll = false; S.stats.showMiss = false; }
+    if (screen === 'stats') { S.stats.showAll = false; S.stats.showMiss = false; }
     if (screen === 'profile') { S.roleReq = null; S.profile = Object.assign({}, S.me.profile || {}); }
   }
 
@@ -451,7 +449,7 @@
       LS.set('st:' + statsKey(), d);
     } catch (e) { toast(e.message); }
     S.stats.loading = false;
-    if (S.screen === 'stats' && !S.stats.find) render();
+    if (S.screen === 'stats') render();
   }
   async function loadKnown(force) {
     const browse = S.known.mode === 'browse';
@@ -612,7 +610,7 @@
   }
 
   // клуб — за команду; МГ і КР — за себе (у свої команди або, для вищих ролей, на рівень своєї ерії/регіону)
-  const canType = (t) => { const c = caps(); return t === 'club' ? (c.report.club || []).length > 0 : !!((c.reportSelf || {})[t] || (c.report[t] || []).length); };
+  const canType = (t) => { const c = caps(), R = c.report || {}; return t === 'club' ? (R.club || []).length > 0 : !!((c.reportSelf || {})[t] || (R[t] || []).length); };
   const canKnownAdd = () => (caps().knownEditTeams || []).length > 0 || !!caps().knownNoTeam;
   function navHtml() {
     const c = caps();
@@ -982,7 +980,7 @@
   }
   // які блоки взагалі є в цієї людини (щоб у налаштуваннях не було порожніх)
   function homeAvail() {
-    const m = me(), c = caps();
+    const m = me();
     const has = { alerts: true, week: true, tiles: true, events: true, club: true };
     has.quick = !!homeBlocks().quick(false);
     has.ws = (m.ws || []).length > 0;
@@ -1083,7 +1081,7 @@
   };
   // «За які команди я вношу клуб» — щоб не перевантажувати «Внести»
   function clubPickView() {
-    const c = caps(), all = c.clubAll || [], sel = c.report.club || [];
+    const c = caps(), all = c.clubAll || [];
     const P = S.clubPick || (S.clubPick = { on: {} });
     let h = header('За які команди я вношу клуб', 'Решту команд вносять їхні капітани чи адміни');
     h += `<div class="card list"><label class="check"><input type="checkbox" data-ch="clubPickAll"${all.every((id) => P.on[id]) ? ' checked' : ''}><span class="grow b">Усі команди (${all.length})</span></label>
@@ -1230,7 +1228,6 @@
   function evDetailView() {
     const e = (S.events || []).filter((x) => x.id === S.ev)[0];
     if (!e) return header('Подія') + '<div class="empty">Подію не знайдено</div>';
-    const p = evDateParts(e);
     let h = header(e.title, '', '');
     h += `<div><span class="tag lvl-${e.level}">${esc(e.levelLabel)}</span></div>`;
     h += `<div class="card rows"><div class="kv"><span>Коли</span><span>${esc(fmtRange(e))}${e.time ? ', ' + esc(e.time) : ''}</span></div>
@@ -1299,12 +1296,6 @@
     const cur = st.loading || !st.data ? st.cat : st.data.cat;
     const SHORT = { people: 'Склад', mg: 'МГ', kr: 'КР', finance: 'Фінанси' };
     return `<div class="st-tabs" role="tablist">${L.map((c) => { const k = CAT_IC[c.key] || ['stats', 'cc-teal']; return `<button type="button" role="tab" aria-selected="${c.key === cur}" class="st-tab ${k[1]}${c.key === cur ? ' on' : ''}" data-a="statsCat" data-c="${c.key}">${icon(k[0], 14)}<span>${esc(SHORT[c.key] || c.label)}</span></button>`; }).join('')}</div>`;
-  }
-  // «Моя статистика» всередині статистики
-  function myStatsSection() {
-    const P = S.myStatsP || 'all';
-    let h = `<div class="per">${MS_P.map((p) => `<button type="button" class="per-c${p[0] === P ? ' on' : ''}" data-a="msPeriod" data-p="${p[0]}">${p[1]}</button>`).join('')}</div>`;
-    return h + (S.myStats ? myStatsBody(S.myStats) : loading());
   }
   // «Огляд»: кожен розділ підряд — головні цифри й міні-графік; натиск відкриває розділ
   function overviewSections(L) {
@@ -1939,8 +1930,6 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (S.screen === 'inst') render();
   }
   const pctOf = (a, b) => (b ? Math.round(a / b * 100) : 0);
-  // ── мій тиждень: відмітки одним дотиком ──
-  const MW_IC = { club: 'club', mg: 'mg', kr: 'kr' };
   const teamRole = () => activeRoles().some((r) => r.level === 'team');
   function myWeekCard(w) {
     const tot = w.items.length || 3;
@@ -3644,7 +3633,6 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   };
 
   // статистика
-  A.statsScope = (d, el) => { S.stats.scope = el.value; loadStats(); };
   A.recentT = (d) => { S.stats.recentT = d.v; S.stats.recentAll = false; const y = window.scrollY; render(); window.scrollTo(0, y); };
   A.statsCat = (d) => {
     if (d.c === 'my') return go('mystats');
@@ -3680,7 +3668,6 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (el) { if (el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } else toast('Звіту за цей тиждень в історії немає');
   };
   // вибір у рядках регіон / ерія / команда
-  A.pkRow = (d) => { setPick('stats', d.k); onPick('stats'); };
   A.statsReload = () => { S.statsMem = {}; if (S.stats.cat === 'my') loadMyStats(); else loadStats(); };
   A.statsPeriod = (d) => {
     const o = d.s === 'dirs' ? S.dirs : S.stats;
@@ -3701,9 +3688,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (d.s !== 'dirs') S.stSheet = null;
     if (d.s === 'dirs') loadDirs(); else loadStats();
   };
-  A.statsDrill = (d) => { S.stSheet = null; S.stats.histHi = ''; setPick('stats', d.k); S.stats.find = false; S.stats.showAll = false; S.stats.showMiss = false; loadStats(); window.scrollTo(0, 0); };
-  A.statsFindToggle = () => { S.stats.find = !S.stats.find; render(); const i = document.getElementById('statsFindIn'); if (i) i.focus(); };
-  A.statsFind = (d, el) => { const q = el.value.trim().toLowerCase(); document.querySelectorAll('#statsFindList [data-q]').forEach((x) => x.classList.toggle('hidden', !!q && x.dataset.q.indexOf(q) < 0)); };
+  A.statsDrill = (d) => { S.stSheet = null; S.stats.histHi = ''; setPick('stats', d.k); S.stats.showAll = false; S.stats.showMiss = false; loadStats(); window.scrollTo(0, 0); };
   A.statsRowFind = (d, el) => {
     const q = el.value.trim().toLowerCase();
     if (q && !S.stats.showAll) { S.stats.showAll = true; render(); const i = document.querySelector('[data-live="statsRowFind"]'); if (i) { i.value = el.value; i.focus(); } }
@@ -3784,8 +3769,6 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.nudge = async (d) => { const r = await run(() => api('nudge', { units: S.pick.stats.keys, type: d.type })); if (r) toast('Нагадування надіслано: ' + r.sent, 'success'); };
 
   // знані
-  A.knownTeam = (d, el) => { S.known.teamId = el.value; loadKnown(); };
-  A.knownMine = (d) => { S.known.mine = d.v === '1'; render(); window.scrollTo(0, 0); };
   A.knownSearch = (d, el) => {
     const q = el.value.trim().toLowerCase();
     document.querySelectorAll('#knownBoard .kcard').forEach((li) => { li.classList.toggle('hidden', !!q && li.dataset.name.indexOf(q) < 0); });
@@ -3945,7 +3928,6 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     S.known.exporting = false; render();
     if (res) toast('Список (' + res.count + ') надіслано файлом у чат з ботом', 'success');
   };
-  A.repUnit = (d, el) => { S.rep.units[d.k] = el.checked; S.rep.data = null; render(); };
   A.repItem = (d, el) => { S.rep.items[d.k] = el.checked; S.rep.data = null; };
   A.repPreset = (d) => { const r = S.rep; r.preset = d.p; if (d.p !== 'custom') { const x = presetRange(d.p); r.from = x[0]; r.to = x[1]; } r.data = null; render(); };
   A.repRun = () => repCall(false);
@@ -3977,7 +3959,6 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const msg = 'Надіслати повідомлення ' + plural(b.count, 'людині', 'людям', 'людям') + ' (' + pickLabel('broadcast') + ')?';
     if (tg && tg.showConfirm) tg.showConfirm(msg, (ok) => { if (ok) doIt(); }); else if (confirm(msg)) doIt();
   };
-  A.teamTeam = (d, el) => { S.team.teamId = el.value; loadTeam(); };
   A.teamOpen = (d) => { S.team.open = S.team.open === d.id ? null : d.id; render(); };
   A.roleRename = (d) => {
     const r = [].concat.apply([], S.team.list.map((p) => p.all || [])).filter((x) => x.id === d.id)[0];
@@ -4040,7 +4021,6 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   };
 
   // фінанси
-  A.finTeam = (d, el) => { S.fin.teamId = el.value; loadFin(); };
   A.finMonth = (d, el) => { if (/^\d{4}-\d{2}$/.test(el.value)) { S.fin.month = el.value; loadFin(); } };
   A.finCalc = () => { const b = document.getElementById('finBal'); if (b) b.textContent = nf(finBalance(S.fin.cur)); };
   A.finSave = async () => { const c = S.fin.cur; const res = await run(() => api('financeSave', Object.assign({ teamId: S.fin.teamId, month: S.fin.month }, c)), 'Фінансовий звіт збережено'); if (res) loadFin(); };
@@ -4198,7 +4178,6 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     circle: null, item: null, itf: null, sf: null, cq: '',
     tteam: 'people', prof: null, person: null, theme: null, matrix: false, an: null, area: null, team: null, otoP: null,
     members: false, find: null, colEdit: null, boardEdit: null, log: false };
-  const W_ = () => S.ws;
   const WD_ = () => S.ws.data;
   const WS_CC = ['#4c6a92', '#a4502f', '#2f6b57', '#8f3550', '#94681f', '#5e4a7d', '#3d6f7a', '#7a5c3d', '#6f655a'];
   const WS_DOM = { ex: ['Виконання', '#6d3b7d'], inf: ['Вплив', '#b5651d'], rb: ['Стосунки', '#2f5f99'], st: ['Стратегічне мислення', '#2f7a57'] };
@@ -4528,7 +4507,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     return h;
   }
   function wsColEditView() {
-    const E = S.ws.colEdit, d = WD_();
+    const E = S.ws.colEdit;
     const col = E.id && wsCol(E.id);
     let h = header(col ? 'Колонка' : 'Нова колонка');
     h += `<div class="card col"><label class="f"><span>Назва</span><input class="in" type="text" maxlength="60" data-bind="ws.colEdit.title" value="${esc(E.title)}" placeholder="Наприклад: На погодженні"></label>
@@ -4774,7 +4753,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     const open = cards.filter((c) => !c.done);
     h += `<div class="sec">✅ Задачі · ${open.length} відкритих</div>${open.length ? `<div class="col" style="gap:8px">${open.sort((x, y) => (x.due || '9').localeCompare(y.due || '9')).map((c) => wsCardTile(c, true)).join('')}</div>` : '<div class="xs muted" style="padding:0 6px">Немає відкритих задач</div>'}`;
     if (p) {
-      const cnt = p.counts || {}, tot = Object.keys(WS_DOM).reduce((s, k) => s + (cnt[k] || 0), 0) || 1;
+      const cnt = p.counts || {};
       h += `<div class="sec">Сильні сторони (CliftonStrengths)</div><div class="card col" style="gap:10px">
         <div class="wdoms">${Object.keys(WS_DOM).map((k) => `<i style="flex:${cnt[k] || 0};background:${WS_DOM[k][1]}"></i>`).join('')}</div>
         <div class="row wrap" style="gap:10px">${Object.keys(WS_DOM).map((k) => `<span class="xs"><b style="color:${WS_DOM[k][1]}">●</b> ${WS_DOM[k][0]} · ${cnt[k] || 0}</span>`).join('')}</div>
@@ -4788,7 +4767,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     return h;
   }
   function wsMatrixView() {
-    const P = S.ws.prof && S.ws.prof.profiles, d = WD_();
+    const P = S.ws.prof && S.ws.prof.profiles;
     if (!P) return header('Сильні сторони команди') + loading();
     const ppl = P.people;
     const rows = P.themes.map((t) => ({ t: t, n: ppl.filter((p) => (t.ranks || {})[p.id] && t.ranks[p.id] <= 10).length, avg: t.avg || 99 }))
@@ -4823,7 +4802,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   }
   function wsAreasTab() {
     const g = wsAnGate(); if (g) return g;
-    const A = S.ws.an.analytics, d = WD_(), T = wsTot(A.teams);
+    const A = S.ws.an.analytics, T = wsTot(A.teams);
     let h = `<div class="xs muted">Наживо з MyYL${A.region ? ' · регіон ' + esc(A.region) : ''}${A.window ? ' · клуби, малі групи й КР за ' + esc(fmtShortDay(A.window.from)) + ' – ' + esc(fmtShortDay(A.window.to)) : ''}</div>`;
     h += `<div class="kpis">${kpi(T.teams, 'команд · ' + T.active + ' з клубами')}${kpi(nf(T.members), 'людей у командах')}${kpi(nf(T.known), 'знаних по імені')}${kpi(T.clubs, 'клубів · ' + (T.avg || '—') + ' підлітків у середньому')}</div>`;
     const areas = (A.areas || []).slice().sort((a, b) => a.order - b.order).filter((a) => A.teams.some((t) => t.area === a.key));
@@ -5374,8 +5353,6 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (el.dataset.ch && A[el.dataset.ch]) A[el.dataset.ch](el.dataset, el);
   });
 
-  // ───────────── ВХІД В ОКРЕМИЙ ЗАСТОСУНОК ─────────────
-  const AUTH_URL = (p) => API_URL.replace(/\/+$/, '') + '/auth/' + p;
   // вхід поза Telegram: питаємо обидві адреси сервера одночасно, береться перша, що відповіла; кілька спроб
   async function authCall(p, body) {
     const hosts = [API_URL].concat(API_HOSTS.filter((h) => h !== API_URL));

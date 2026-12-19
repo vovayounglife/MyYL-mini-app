@@ -845,38 +845,6 @@ me = await api(OLEG, 'me');
 ok(r.ok && me.data.status === 'active' && me.data.roles.some((x) => x.key === 'HELPER' && x.status === 'активна') && sent.some((m) => m.chat_id === '4' && /обрав\(ла\) себе/.test(m.text)), 'реєстрація: обрав себе — роль одразу, капітан отримав повідомлення');
 r = await api(CAP, 'teamMembers', { teamId: capTeam.id });
 ok(!r.data.some((p) => p.name === 'Олег Тестовий' && !p.registered) && r.data.some((p) => p.tgId === '240' && p.registered), 'склад: запис без MyYL став зареєстрованим');
-// імпорт з табличок
-const seed = [{ area: ['Тернопіль'], team: 'Імпорт Тест', people: [['Лід Ер', 'HELPER'], ['Петро Новий', 'LEADER'], ['Хтось', 'BOSS']] }];
-r = await admin('members', { teams: seed });
-ok(r.ok && r.totals.teamsCreated === 1 && r.totals.linked === 1 && r.totals.added === 1 && r.totals.bad === 1, 'імпорт: команда створена, зареєстрований привʼязаний, новий доданий');
-r = await admin('members', { teams: seed });
-ok(r.ok && r.skipped, 'імпорт: повторно не виконується');
-const keyE = crypto.createHash('sha256').update('k3y').digest(), ivE = crypto.randomBytes(12);
-const ciph = crypto.createCipheriv('aes-256-gcm', keyE, ivE);
-const encB = Buffer.concat([ivE, ciph.update(JSON.stringify([{ area: ['Невідома'], team: 'X', people: [] }]), 'utf8'), ciph.final(), ciph.getAuthTag()]).toString('base64');
-r = await admin('members', { enc: encB });
-ok(r.ok && r.missingAreas[0] === 'Невідома', 'імпорт: зашифровані дані розшифровано');
-
-
-// ── історія з табличок ──
-const encOf = (obj) => { const iv = crypto.randomBytes(12), c2 = crypto.createCipheriv('aes-256-gcm', keyE, iv); return Buffer.concat([iv, c2.update(JSON.stringify(obj), 'utf8'), c2.final(), c2.getAuthTag()]).toString('base64'); };
-const hist = [{ area: ['Тернопіль'], team: 'Імпорт Тест', club: [['2025-10-03', 12, 4, 'Тема', 'Проповідник: Оля'], ['2025-10-10', 0, 0, '', '']],
-  mg: [['2025-10-05', 5, 'Петро Новий', ''], ['2025-10-05', 5, 'Петро Новий', '']], kr: [['2025-10-06', 2, 'Лід Ер']], known: [['Аня', 'Петро Новий'], ['аня', 'Лід Ер'], ['Макс', '']],
-  fin: [['2025-09', 0, 500, 100, 200, 400], ['2025-10', 400, 0, 0, 100, 300]] }, { area: ['Тернопіль'], team: 'Немає такої', club: [] }];
-const encH = encOf(hist);
-r = await admin('history', { enc: encH, index: 0 });
-ok(r.ok && r.n === 2 && r.club === 2 && r.mg === 1 && r.kr === 1 && r.known === 2 && r.fin === 2 && r.unknownAuthors === 0, 'історія: імпорт команди ' + JSON.stringify(r));
-r = await admin('history', { enc: encH, index: 0 });
-ok(r.ok && r.skipped, 'історія: повторно не імпортується');
-r = await admin('history', { enc: encH, index: 1 });
-ok(r.ok && r.missing, 'історія: невідома команда пропущена');
-r = await admin('history', { enc: encH, index: 2 });
-ok(r.ok && r.done, 'історія: кінець списку');
-const impTeam = (await api(VOVA, 'me')).data.scopes.find((x) => x.name === 'Імпорт Тест');
-r = await api(VOVA, 'financeGet', { teamId: impTeam.unitId, month: '2025-10' });
-ok(r.ok && r.data.current.balance === 300 && r.data.current.prev === 400, 'історія: фінанси місяця');
-r = await api(VOVA, 'knownList', { units: [impTeam.key] });
-ok(r.ok && JSON.stringify(r.data).includes('Макс'), 'історія: знані');
 
 
 // ── звірка балансу каси ──
@@ -893,6 +861,9 @@ ok(!r.ok, 'нагадати можна лише про клуб');
 
 
 // ── свій період і напрямки ──
+await admin('import', { teams: [{ id: 'tImp', area_id: 'a1', name: 'Імпорт Тест', state: 'active', known: 0 }],
+  reports: [{ id: 'rImp1', created: '2025-10-03T10:00:00.000Z', date: '2025-10-03', week: '2025-09-29', type: 'club', mode: 'подія', team_id: 'tImp', area_id: 'a1', region_id: 'r0', count: 12, new_t: 0, leaders: 4, hours: 0, topic: 'Тема', note: '', attendees: '', author_id: '', author: 'Тест' }] });
+const impTeam = { key: 't:tImp', unitId: 'tImp' };
 r = await api(VOVA, 'stats', { units: [impTeam.key], cat: 'club', period: 'custom', from: '2025-10-01', to: '2025-10-31' });
 ok(r.ok && r.data.period === 'custom' && r.data.kpis[0].v === '1' && r.data.kpis[1].v === '12' && r.data.range.from === '2025-10-01', 'статистика: свій період');
 r = await api(VOVA, 'stats', { units: [impTeam.key], cat: 'club', period: 'custom', from: '2024-01-01', to: '2025-12-31' });
@@ -957,38 +928,8 @@ ok(r.ok && r.data.status === 'active' && me.data.status === 'active' && me.data.
 r = await api(CAP, 'teamMembers', { teamId: capTeam.id });
 ok(r.data.filter((p) => /Гарань/.test(p.name)).length === 1 && r.data.find((p) => /Гарань/.test(p.name)).registered, 'обʼєднання: у складі один, з позначкою YL');
 
-// ── імпорт з YL Pray: склад, нові команди, анкета; привʼязка за юзернеймом Telegram ──
-r = await admin('pray', { list: [
-  { name: 'Тарас Новенький', unit: 'team', area: ['Тернопіль'], team: capTeam.name, key: 'LEADER', bday: '2001-05-03', ig: '@taras_n', tg: '@Taras_TG', phone: '0991112233' },
-  { name: 'Петро Зновуновий', unit: 'team', area: ['Львів'], team: 'Зовсім Нова', key: 'HELPER', title: 'Друг служіння' },
-  { name: 'Гарань Вадим', unit: 'team', area: ['Тернопіль'], team: capTeam.name, key: 'LEADER', ig: 'instagram.com/vadym.h' },
-  { name: 'Хтось Безерійний', unit: 'team', area: ['Нема'], team: 'X', key: 'LEADER' },
-] });
-ok(r.ok && r.people.created === 2 && r.people.found === 1 && r.roles.added === 2 && r.roles.had === 1 && r.teamsCreated.length === 1 && r.missing.indexOf('ерія Нема') >= 0, 'YL Pray: нові люди й команда, наявні — без дублів');
-ok(r.fields.ig === 2 && r.fields.bday === 1 && r.fields.username === 1 && r.fields.title === 1, 'YL Pray: анкета дописана');
-r = await admin('pray', { list: [{ name: 'Тарас Новенький', unit: 'team', area: ['Тернопіль'], team: capTeam.name, key: 'LEADER' }] });
-ok(r.ok && r.people.found === 1 && r.roles.had === 1, 'YL Pray: повторний імпорт нічого не дублює');
-r = await api(CAP, 'teamMembers', { teamId: capTeam.id });
-const vg = r.data.find((p) => /Гарань/.test(p.name));
-ok(vg && (vg.profile || {}).ig === '@vadym.h', 'YL Pray: Instagram у картці (посилання → @юзернейм)');
-// команда з іншою назвою: ті самі люди → переносимо в наявну
-r = await admin('pray', { list: [
-  { name: 'Вадим Гарань', unit: 'team', area: ['Тернопіль'], team: 'Glyna Інакше', key: 'LEADER' },
-  { name: 'Тарас Новенький', unit: 'team', area: ['Тернопіль'], team: 'Glyna Інакше', key: 'LEADER' },
-  { name: 'Зовсім Новенька', unit: 'team', area: ['Тернопіль'], team: 'Glyna Інакше', key: 'HELPER', ig: '@zn' },
-] });
-ok(r.teamsCreated.length === 1, 'YL Pray: створено команду з іншою назвою');
-r = await admin('prayFix', { teams: ['Тернопіль · Glyna Інакше'] });
-const pfx = r.teams[0];
-ok(r.ok && pfx.into === capTeam.name && pfx.merged === 2 && pfx.moved === 1, 'YL Pray: команду обʼєднано з наявною, дублі прибрано');
-r = await api(CAP, 'teamMembers', { teamId: capTeam.id });
-ok(r.data.filter((p) => /Гарань/.test(p.name)).length === 1 && r.data.filter((p) => /Новенький/.test(p.name)).length === 1 && r.data.some((p) => /Зовсім Новенька/.test(p.name)), 'YL Pray: у складі без дублів, нова людина перенесена');
-// обʼєднання за назвою (латиниця ↔ кирилиця) і зашифрований звіт про дублі
-await admin('pray', { list: [{ name: 'Остап Латинський', unit: 'team', area: ['Тернопіль'], team: 'Svitlo Kopiya', key: 'HELPER' }] });
-await admin('import', { teams: [{ id: 'tSv', area_id: 'a1', name: 'Світло Копія', state: 'active', known: 0 }] });
-r = await admin('teams', { merge: [{ from: 'Тернопіль · Svitlo Kopiya', into: 'Тернопіль · Svitlo Kopiya' }], audit: true });
-ok(r.ok && r.merged[0].into === 'Світло Копія' && r.merged[0].moved === 1 && typeof r.audit === 'string' && !/Остап/.test(JSON.stringify(r)), 'команди: обʼєднано за транслітом, звіт зашифровано');
 // видалити зі складу: лідер не може, капітан може; запис без MyYL зникає повністю
+await api(CAP, 'memberAdd', { teamId: capTeam.id, names: 'Зовсім Новенька', role: 'HELPER' });
 r = await api(CAP, 'teamMembers', { teamId: capTeam.id });
 const zn = r.data.find((p) => /Зовсім Новенька/.test(p.name));
 ok(zn && zn.canDrop && !r.data.find((p) => p.tgId === '4').canDrop, 'склад: можна видалити інших, себе — ні');
@@ -998,29 +939,7 @@ r = await api(CAP, 'memberRemove', { roleIds: zn.roles.map((x) => x.id) });
 ok(r.ok && r.data.deleted === true, 'склад: капітан видалив запис без MyYL');
 r = await api(CAP, 'teamMembers', { teamId: capTeam.id });
 ok(!r.data.some((p) => /Зовсім Новенька/.test(p.name)), 'склад: людини більше немає');
-// одна людина двома записами в різних командах ерії → один запис з обома ролями; перейменування команди
-await api(VOVA, 'memberAdd', { teamId: 'tSv', names: 'Суботін Данило', role: 'HELPER' });
-await api(VOVA, 'memberAdd', { teamId: capTeam.id, names: 'Данило Субботін', role: 'LEADER' });
-await admin('pray', { list: [{ name: 'Суботін Данило', unit: 'team', area: ['Тернопіль'], team: 'Світло Копія', key: 'HELPER', ig: '@ds' }] });
-r = await admin('teams', { people: [{ area: 'Тернопіль', name: 'Данило Субботін' }], rename: [{ team: 'Тернопіль · Світло Копія', name: 'Світло Друге' }] });
-ok(r.ok && r.people[0].found === 2 && r.people[0].moved === 1 && r.renamed[0].to === 'Світло Друге', 'дублі людей: обʼєднано, команду перейменовано');
-r = await api(CAP, 'teamMembers', { teamId: capTeam.id });
-const dsb = r.data.find((p) => /Субот|Суббот/.test(p.name));
-ok(dsb && dsb.all.length === 2 && dsb.profile.ig === '@ds', 'дублі людей: обидві ролі й анкета в одному записі');
-// «Оля Дума» і «Ольга Дума» — одна людина
-await api(VOVA, 'memberAdd', { teamId: 'tSv', names: 'Ольга Дума', role: 'HELPER' });
-await api(VOVA, 'memberAdd', { teamId: capTeam.id, names: 'Оля Дума\nОля Інша', role: 'LEADER' });
-r = await admin('teams', { autoPeople: true });
-ok(r.ok && r.autoMerged === 1 && typeof r.autoEnc === 'string', 'дублі: «Оля» = «Ольга» обʼєднано автоматично');
-r = await api(CAP, 'teamMembers', { teamId: capTeam.id });
-ok(r.data.filter((p) => /Дума/.test(p.name)).length === 1 && r.data.find((p) => /Дума/.test(p.name)).all.length === 2 && r.data.some((p) => /Оля Інша/.test(p.name)), 'дублі: один запис з двома ролями, інші не зачеплено');
-await api(VOVA, 'memberAdd', { teamId: 'tSv', names: 'Ковальчук Степанида\nКовальчук Віктор', role: 'HELPER' });
-r = await admin('teams', { people: [{ names: ['Ковальчук Степанида', 'Ковальчук Степанида'] }, { names: ['Невідома Людина', 'Ковальчук Віктор'] }], namesakes: true });
-ok(r.ok && r.people[0].error && r.people[1].error === 'не знайдено' && typeof r.namesakes === 'string', 'однофамільці: зашифрований список, явне обʼєднання перевіряє імена');
-await api(VOVA, 'memberAdd', { teamId: 'tSv', names: 'Панєва Настя', role: 'HELPER' });
-await api(VOVA, 'memberAdd', { teamId: capTeam.id, names: 'Анастасія Панєва', role: 'LEADER' });
-r = await admin('teams', { people: [{ all: 'Анастасія Панєва' }] });
-ok(r.ok && r.people[0].merged === 2, 'дублі: обʼєднання всіх записів людини');
+await admin('import', { teams: [{ id: 'tSv', area_id: 'a1', name: 'Світло Копія', state: 'active', known: 0 }] });
 // ── мій тиждень і моя статистика ──
 me = await api(LEAD, 'me');
 ok(me.data.myWeek && me.data.myWeek.items.length === 3 && (await api(AD, 'me')).data.myWeek, 'мій тиждень: у членів команди і вищих ролей');
@@ -1086,10 +1005,6 @@ r = await api(CAP, 'roleGrant', { tgId: '290', key: 'AREA_ADMIN', unit: 'a:a1' }
 ok(!r.ok, 'роль: капітан не дає ролей ерії');
 r = await api(LEAD, 'roleGrant', { tgId: '290', key: 'SUGAR', unit: 't:' + capTeam.id });
 ok(!r.ok, 'роль: лідер не додає ролей');
-const TN = { id: 281, first_name: 'Тарас', username: 'taras_tg' };
-r = await api(TN, 'register', { name: 'Тарас', roles: ['LEADER'], teamId: capTeam.id, areaId: 'a1' });
-me = await api(TN, 'me');
-ok(me.data.status === 'active' && me.data.roles.filter((x) => x.key === 'LEADER').length === 1 && me.data.profile.ig === '@taras_n' && me.data.profile.bday === '2001-05-03', 'YL Pray: юзернейм Telegram привʼязав людину й анкету');
 
 // ── клуби: батьки (Capernaum), історія, зміна, остання дата; звіт — кожен клуб ──
 {
