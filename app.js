@@ -86,6 +86,9 @@
   const pad = (n) => (n < 10 ? '0' : '') + n;
   const ymd = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const ym = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1);
+  // дробові поля — type="text": у type="number" кома з клавіатури телефону не вводиться. У стані — крапка, на екрані — кома
+  const decShow = (v) => String(v == null ? '' : v).replace('.', ',');
+  const decClean = (s) => { const m = /^(-?)(\d*)([.,]?)(.*)$/.exec(String(s).replace(/[^\d.,-]/g, '')); return m[1] + m[2] + m[3] + m[4].replace(/\D/g, ''); };
   const nf = (n) => Math.round(Number(n) || 0).toLocaleString('uk-UA');
   const df = (n) => String(Math.round((Number(n) || 0) * 10) / 10).replace('.', ',');
   const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
@@ -1133,7 +1136,7 @@
     const flds = FIELDS[a.type].concat(a.type === 'club' && (teamById(a.teamId) || {}).dir === 'Capernaum' ? [['parents', 'Батьків', 1]] : []);
     h += flds.map((f) => `<div class="stepper"><label for="st_${f[0]}" style="font-weight:500">${f[1]}</label><span class="ctl">
       <button type="button" data-a="step" data-k="${f[0]}" data-d="${-f[2]}" aria-label="Менше">−</button>
-      <input id="st_${f[0]}" type="number" inputmode="decimal" min="0" step="${f[2]}" value="${a[f[0]]}" data-bind="add.${f[0]}">
+      <input id="st_${f[0]}" ${f[2] < 1 ? 'type="text" inputmode="decimal" autocomplete="off" data-dec' : `type="number" inputmode="numeric" min="0" step="${f[2]}"`} value="${f[2] < 1 ? esc(decShow(a[f[0]])) : a[f[0]]}" data-bind="add.${f[0]}">
       <button type="button" data-a="step" data-k="${f[0]}" data-d="${f[2]}" aria-label="Більше">+</button></span></div>`).join('');
     if (a.type === 'mg') h += `<div class="f" style="padding:12px 0;border-bottom:1px solid var(--line)"><label for="mgTopic" style="font-weight:500">Тема зустрічі</label><input id="mgTopic" class="in" type="text" value="${esc(a.topic)}" data-bind="add.topic" placeholder="Наприклад: Притча про блудного сина"></div>`;
     h += `<div class="f" style="padding:12px 0"><label for="addNote" style="font-weight:500">Нотатка <span class="muted" style="font-weight:400">(необовʼязково)</span></label><textarea id="addNote" class="in" rows="2" data-bind="add.note" placeholder="Що варто відзначити, за що помолитися">${esc(a.note)}</textarea></div>`;
@@ -2861,6 +2864,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   function g0Line(g, regN) { const n = regN(g.list); return g.list.length + ' ' + (g.list.length === 1 ? 'людина' : g.list.length < 5 && g.list.length > 1 ? 'людини' : 'людей') + (n < g.list.length ? ' · у MyYL ' + n : ''); }
 
   // ───────────── ФІНАНСИ ─────────────
+  const kop = (n) => (Number(n) || 0).toLocaleString('uk-UA', { maximumFractionDigits: 2 });
   const FIN_FIELDS = [['office', 'Дав офіс'], ['church', 'Дала церква'], ['team', 'Зібрали командою'], ['spent', 'Витратили']];
   const finBalance = (c) => (Number(c.prev) || 0) + (Number(c.office) || 0) + (Number(c.church) || 0) + (Number(c.team) || 0) - (Number(c.spent) || 0);
   const monthLabel = (k) => { const p = String(k).split('-').map(Number); return MFULL[p[1] - 1] + ' ' + p[0]; };
@@ -2872,21 +2876,21 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (!f.data) return h + loading();
     if (f.data.mode === 'overview') {
       const T = f.data.total;
-      h += `<div class="kpis"><div class="card kpi"><div class="v">${T.done} з ${T.teams}</div><div class="l">Команд здали за ${esc(monthLabel(f.month).toLowerCase())}</div></div><div class="card kpi"><div class="v">${nf(T.balance)} ₴</div><div class="l">Залишок разом</div></div>
-        <div class="card kpi"><div class="v">${nf(T.inc)} ₴</div><div class="l">Надійшло</div></div><div class="card kpi"><div class="v">${nf(T.spent)} ₴</div><div class="l">Витрачено</div></div></div>`;
-      h += `<div class="card" style="padding:0"><div class="rtab-w"><table class="rtab"><thead><tr><th>Команда</th><th>Надійшло</th><th>Витрачено</th><th>Залишок</th></tr></thead><tbody>${f.data.rows.map((r) => `<tr class="top"><td>${esc(r.name)}<div class="xs muted" style="font-weight:400">${esc(r.area)}</div></td>${r.done ? `<td>${nf(r.inc)}</td><td>${nf(r.spent)}</td><td>${nf(r.balance)}</td>` : '<td colspan="3" style="text-align:center"><span class="tag warn">ще не здали</span></td>'}</tr>`).join('')}</tbody></table></div></div>`;
+      h += `<div class="kpis"><div class="card kpi"><div class="v">${T.done} з ${T.teams}</div><div class="l">Команд здали за ${esc(monthLabel(f.month).toLowerCase())}</div></div><div class="card kpi"><div class="v">${kop(T.balance)} ₴</div><div class="l">Залишок разом</div></div>
+        <div class="card kpi"><div class="v">${kop(T.inc)} ₴</div><div class="l">Надійшло</div></div><div class="card kpi"><div class="v">${kop(T.spent)} ₴</div><div class="l">Витрачено</div></div></div>`;
+      h += `<div class="card" style="padding:0"><div class="rtab-w"><table class="rtab"><thead><tr><th>Команда</th><th>Надійшло</th><th>Витрачено</th><th>Залишок</th></tr></thead><tbody>${f.data.rows.map((r) => `<tr class="top"><td>${esc(r.name)}<div class="xs muted" style="font-weight:400">${esc(r.area)}</div></td>${r.done ? `<td>${kop(r.inc)}</td><td>${kop(r.spent)}</td><td>${kop(r.balance)}</td>` : '<td colspan="3" style="text-align:center"><span class="tag warn">ще не здали</span></td>'}</tr>`).join('')}</tbody></table></div></div>`;
       return h + '<div class="xs muted">Щоб побачити деталі команди, вибери її вгорі.</div>';
     }
     if (!f.cur) return h + loading();
     const c = f.cur;
     const inSt = f.data.canEdit ? ' style="width:120px;min-height:40px;text-align:right"' : ' readonly tabindex="-1" style="width:120px;min-height:40px;text-align:right;background:transparent;border-color:transparent"';
     if (!f.data.canEdit) h += '<div class="note small">Фінансовий звіт вносять лише Капітан і Адмін команди. Ти можеш його переглядати.</div>';
-    h += `<div class="card rows"><div class="kv"><span>Попередній залишок</span><span><input class="in"${inSt} type="number" inputmode="decimal" value="${esc(c.prev)}" data-bind="fin.cur.prev" data-live="finCalc"> ₴</span></div>
-      ${FIN_FIELDS.map((x) => `<div class="kv"><label for="fin_${x[0]}" style="color:var(--text);font-weight:500">${x[1]}</label><span><input id="fin_${x[0]}" class="in"${inSt} type="number" inputmode="decimal" value="${esc(c[x[0]])}" data-bind="fin.cur.${x[0]}" data-live="finCalc"> ₴</span></div>`).join('')}
-      <div class="kv"><span style="color:var(--text);font-weight:700">Залишок</span><span style="font:800 22px Manrope,Inter,sans-serif"><span id="finBal">${nf(finBalance(c))}</span> ₴</span></div></div>`;
+    h += `<div class="card rows"><div class="kv"><span>Попередній залишок</span><span><input class="in"${inSt} type="text" inputmode="decimal" autocomplete="off" data-dec value="${esc(decShow(c.prev))}" data-bind="fin.cur.prev" data-live="finCalc"> ₴</span></div>
+      ${FIN_FIELDS.map((x) => `<div class="kv"><label for="fin_${x[0]}" style="color:var(--text);font-weight:500">${x[1]}</label><span><input id="fin_${x[0]}" class="in"${inSt} type="text" inputmode="decimal" autocomplete="off" data-dec value="${esc(decShow(c[x[0]]))}" data-bind="fin.cur.${x[0]}" data-live="finCalc"> ₴</span></div>`).join('')}
+      <div class="kv"><span style="color:var(--text);font-weight:700">Залишок</span><span style="font:800 22px Manrope,Inter,sans-serif"><span id="finBal">${kop(finBalance(c))}</span> ₴</span></div></div>`;
     if (f.data.canEdit) h += `<button type="button" class="btn" data-a="finSave">Зберегти ${esc(monthLabel(f.month).toLowerCase())}</button>`;
     if (f.data.history.length) {
-      h += `<div class="sec">Попередні місяці</div><div class="card list">${f.data.history.map((r) => `<div class="li" style="min-height:52px"><span class="grow">${esc(monthLabel(r.month))}</span><span class="b">залишок ${nf(r.balance)} ₴</span></div>`).join('')}</div>`;
+      h += `<div class="sec">Попередні місяці</div><div class="card list">${f.data.history.map((r) => `<div class="li" style="min-height:52px"><span class="grow">${esc(monthLabel(r.month))}</span><span class="b">залишок ${kop(r.balance)} ₴</span></div>`).join('')}</div>`;
     }
     return h;
   };
@@ -4022,7 +4026,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
 
   // фінанси
   A.finMonth = (d, el) => { if (/^\d{4}-\d{2}$/.test(el.value)) { S.fin.month = el.value; loadFin(); } };
-  A.finCalc = () => { const b = document.getElementById('finBal'); if (b) b.textContent = nf(finBalance(S.fin.cur)); };
+  A.finCalc = () => { const b = document.getElementById('finBal'); if (b) b.textContent = kop(finBalance(S.fin.cur)); };
   A.finSave = async () => { const c = S.fin.cur; const res = await run(() => api('financeSave', Object.assign({ teamId: S.fin.teamId, month: S.fin.month }, c)), 'Фінансовий звіт збережено'); if (res) loadFin(); };
 
   // заявки
@@ -5344,7 +5348,8 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   });
   document.addEventListener('input', (e) => {
     const el = e.target;
-    if (el.dataset.bind) setPath(el.dataset.bind, el.type === 'checkbox' ? el.checked : el.value);
+    if (el.dataset.dec !== undefined) { const v = decClean(el.value); if (v !== el.value) el.value = v; }
+    if (el.dataset.bind) setPath(el.dataset.bind, el.type === 'checkbox' ? el.checked : el.dataset.dec !== undefined ? el.value.replace(',', '.') : el.value);
     if (el.dataset.live && A[el.dataset.live]) A[el.dataset.live](el.dataset, el);
   });
   document.addEventListener('change', (e) => {

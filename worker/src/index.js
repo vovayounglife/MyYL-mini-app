@@ -2208,9 +2208,9 @@ API.financeSave = function (c, d) {
   if (!canFinEdit_(c, teamId)) deny_('Фінансовий звіт вносять лише Капітан і Адмін команди. Вищі рівні можуть його переглядати.');
   const month = str_(d.month);
   if (!/^\d{4}-\d{2}$/.test(month)) bad_('Невірний місяць.');
-  const n = (v) => { const x = Number(v); return isFinite(x) ? x : 0; };
+  const n = (v) => { const x = Math.round(Number(String(v == null ? '' : v).replace(',', '.')) * 100) / 100; return isFinite(x) ? x : 0; };
   const v = { prev: n(d.prev), office: n(d.office), church: n(d.church), team: n(d.team), spent: n(d.spent) };
-  v.balance = v.prev + v.office + v.church + v.team - v.spent;
+  v.balance = Math.round((v.prev + v.office + v.church + v.team - v.spent) * 100) / 100;
   S.run('INSERT INTO finance (team_id, month, prev, office, church, team, spent, balance, author, updated) VALUES (?,?,?,?,?,?,?,?,?,?) ' +
     'ON CONFLICT (team_id, month) DO UPDATE SET prev = excluded.prev, office = excluded.office, church = excluded.church, team = excluded.team, spent = excluded.spent, balance = excluded.balance, author = excluded.author, updated = excluded.updated',
   [teamId, month, v.prev, v.office, v.church, v.team, v.spent, v.balance, c.name, nowIso()]);
