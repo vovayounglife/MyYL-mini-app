@@ -127,6 +127,8 @@ r = await api(AD, 'knownList', { teamId: capTeam.id });
 ok(r.ok && r.data.length === 1, 'Еріа Директор бачить знаних');
 
 // finance
+r = await api(CAP, 'financeSave', { teamId: capTeam.id, month: T.kyivDay(new Date()).slice(0, 7), prev: '0,1', office: 0.2, church: 0, team: '50.55', spent: '10,25' });
+ok(r.ok && r.data.team === 50.55 && r.data.balance === 40.6, 'фінанси: копійки через кому й крапку');
 r = await api(CAP, 'financeSave', { teamId: capTeam.id, month: T.kyivDay(new Date()).slice(0, 7), prev: 100, office: 500, church: 0, team: 50, spent: 300 });
 ok(r.ok && r.data.balance === 350, 'фінанси: баланс 350');
 r = await api(LEAD, 'financeGet', { teamId: capTeam.id });
