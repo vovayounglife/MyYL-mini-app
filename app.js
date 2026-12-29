@@ -380,28 +380,6 @@
 
 
   // точкова діаграма: скільки було на кінець кожного тижня/місяця
-  function trendCard(t, tabs) {
-    const P = t.points, n = P.length, W = 320, H = 150, L = 14, R = 14, T = 22, B = 26;
-    const vs = P.map((p) => p.v).concat([t.from]);
-    let lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs);
-    if (hi === lo) { lo = Math.max(0, lo - 1); hi = hi + 1; }
-    const pad = (hi - lo) * 0.15; lo = Math.max(0, lo - pad); hi += pad;
-    const X = (i) => n === 1 ? W / 2 : L + (W - L - R) * i / (n - 1), Y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
-    const step = Math.max(1, Math.ceil(n / 6));
-    const delta = t.delta, cls = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
-    const grid = [0, 0.5, 1].map((f) => `<line x1="${L}" x2="${W - R}" y1="${T + (H - T - B) * f}" y2="${T + (H - T - B) * f}" class="tr-grid"/>`).join('');
-    const line = P.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ');
-    const dots = P.map((p, i) => {
-      const chg = i === 0 ? p.v !== t.from : p.v !== P[i - 1].v, last = i === n - 1, show = last || i === 0 || (chg && n <= 14);
-      return `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${last ? 6 : chg ? 4.5 : 3.2}" class="tr-dot${last ? ' last' : chg ? ' chg' : ''}"><title>${esc(p.label)}: ${p.v}</title></circle>` +
-        (show ? `<text x="${X(i).toFixed(1)}" y="${(Y(p.v) - 10).toFixed(1)}" class="tr-v${last ? ' last' : ''}" text-anchor="${i === 0 && n > 1 ? 'start' : last && n > 1 ? 'end' : 'middle'}">${nf(p.v)}</text>` : '');
-    }).join('');
-    const labels = P.map((p, i) => (i % step === 0 || i === n - 1) && !(i !== n - 1 && n - 1 - i < step / 2) ? `<text x="${X(i).toFixed(1)}" y="${H - 6}" class="tr-l" text-anchor="${i === 0 && n > 1 ? 'start' : i === n - 1 && n > 1 ? 'end' : 'middle'}">${esc(p.label)}</text>` : '').join('');
-    return `<div class="card trend"><div class="row between" style="align-items:flex-start;gap:10px"><span><h2>${esc(t.title)}</h2><div class="small muted">${esc(t.sub)}</div></span>
-      <span class="tr-delta ${cls}">${delta > 0 ? '▲ +' + nf(delta) : delta < 0 ? '▼ −' + nf(-delta) : 'без змін'}</span></div>${tabs || ''}
-      <div class="xs muted" style="margin-top:4px">На початку періоду — <b>${nf(t.from)}</b>, зараз — <b>${nf(t.to)}</b></div>
-      <svg viewBox="0 0 ${W} ${H}" class="tr-svg">${grid}<path d="${line}" class="tr-line"/>${dots}${labels}</svg></div>`;
-  }
   // ───────────── завантаження ─────────────
   function route() {
     if (S.me.status === 'new') { S.reg.name = S.reg.name || ''; S.screen = 'onboarding'; return true; }
@@ -591,6 +569,7 @@
     syncBack();
     glide();
     if (play && S.screen !== 'home') countUp();
+    if (S.screen === 'stats') playCombo(play); else CB.k = '';
     $app.querySelectorAll(HS).forEach((p, i) => {
       const k = hsKey(p, i);
       if (hsSaved[k] != null) p.scrollLeft = hsSaved[k];
@@ -1355,11 +1334,10 @@
     if (cl) {
       const main = d.kpis.filter((k) => /Підлітків/.test(k.l))[0] || cl.kpis[1] || cl.kpis[0];
       const rest = cl.kpis.filter((k, i) => i !== 1);
-      const mx = Math.max.apply(null, bars.map((b) => b.v).concat([1]));
       h += `<button type="button" class="card st-hero" data-a="statsCat" data-c="club"><span class="row between"><span class="b">${esc(main.l)}</span>${icon('chev', 18)}</span>
         <span class="st-big"><b class="num">${esc(main.v)}</b>${deltaHtml(main)}</span>
-        ${bars.length > 1 ? `<span class="chart">${bars.map((x) => `<span class="bar${x.v && x.v === mx ? ' top' : ''}"><span>${x.v ? nf(x.v) : ''}</span><i style="height:${Math.max(3, Math.round(x.v / mx * 104))}px"></i></span>`).join('')}</span><span class="chart-labels">${bars.map((x) => `<span>${esc(x.label)}</span>`).join('')}</span>` : ''}
-        <span class="st-facts">${rest.map((k) => `<span><b class="num">${esc(k.v)}</b><span>${esc(low(k.l))}</span></span>`).join('')}</span></button>`;
+        ${bars.length > 1 ? comboChart(bars, { prev: d.chart.prev && d.chart.prev.map((x) => x.v), h: 120, now: stPeriodLabel(S.stats), was: prevLabel(d), short: nf }) : ''}
+        <span class="st-facts" data-late>${rest.map((k) => `<span><b class="num">${esc(k.v)}</b><span>${esc(low(k.l))}</span></span>`).join('')}</span></button>`;
       if (d.cmpLabel) h += `<div class="small muted st-note">Стрілки: порівняння ${esc(d.cmpLabel)}</div>`;
     }
     const T = L.filter((x) => x !== cl && x.kpis.length);
@@ -1453,15 +1431,66 @@
     else if (d.cat === 'known') { if (d.trend && d.trend.points.length) opts.push(['trend', 'Усього']); opts.push(['bars', 'Нові']); }
     else { opts.push(['bars', 'Сума']); if (bars.some((b) => b.n)) opts.push(['avg', d.cat === 'mg' ? 'Середнє на зустріч' : 'Середнє на клуб']); }
     const v = opts.some((o) => o[0] === st.chartV) ? st.chartV : opts[0][0];
-    const tabs = opts.length > 1 ? `<div class="per" style="margin:2px 0 8px">${opts.map((o) => `<button type="button" class="per-c${o[0] === v ? ' on' : ''}" data-a="stChartV" data-v="${o[0]}">${o[1]}</button>`).join('')}</div>` : '';
-    if (v === 'trend') return trendCard(d.trend, tabs);
-    const vals = bars.map((x) => (v === 'avg' ? (x.n ? x.v / x.n : 0) : x.v));
-    const max = Math.max.apply(null, vals.concat([1]));
-    const short = (x) => v === 'avg' || d.cat === 'kr' ? df(x) : x >= 10000 ? Math.round(x / 1000) + 'k' : x >= 1000 ? df(x / 1000) + 'k' : nf(x);
-    const clickable = !!d.club && (d.cat === 'club' || d.cat === 'overview');
-    return `<div class="card st-chart"><h2>${esc(v === 'avg' ? (d.cat === 'mg' ? 'Учасників на одній зустрічі' : 'Підлітків на одному клубі') : d.chart.title)}</h2><div class="small muted" style="margin-bottom:6px">${esc(d.chart.sub)}${clickable ? '. Стовпчик відкриває звіт.' : ''}</div>${tabs}
-      <div class="chart">${bars.map((x, i) => `<div class="bar${vals[i] && vals[i] === max ? ' top' : ''}${clickable && x.wk && x.v ? ' tap' : ''}"${clickable && x.wk && x.v ? ` data-a="stBar" data-w="${esc(x.wk)}"` : ''}><span>${vals[i] ? short(vals[i]) : ''}</span><i style="height:${Math.max(2, Math.round(vals[i] / max * 118))}px"></i></div>`).join('')}</div>
-      <div class="chart-labels">${bars.map((x) => `<span>${esc(x.label)}</span>`).join('')}</div></div>`;
+    const tabs = opts.length > 1 ? `<div class="per" style="margin:12px 0 4px">${opts.map((o) => `<button type="button" class="per-c${o[0] === v ? ' on' : ''}" data-a="stChartV" data-v="${o[0]}">${o[1]}</button>`).join('')}</div>` : '';
+    const tr = v === 'trend', avg = v === 'avg';
+    const items = tr ? d.trend.points.map((p) => ({ label: p.label, v: p.v })) : bars.map((x) => ({ label: x.label, wk: x.wk, v: avg ? (x.n ? x.v / x.n : 0) : x.v }));
+    const prev = tr || !d.chart.prev ? null : d.chart.prev.map((x) => (avg ? (x.n ? x.v / x.n : 0) : x.v));
+    const roles = d.cat === 'people' && !tr, cut = avg || d.cat === 'kr';
+    let sel = items.findIndex((x) => x.label === st.sel);
+    if (sel < 0) { sel = items.length - 1; if (!roles) while (sel > 0 && !items[sel].v) sel--; else sel = items.reduce((m, x, k) => (x.v > items[m].v ? k : m), 0); }
+    const cur = items[sel], was = prev && prev.some((x) => x) && prev[sel] != null ? prev[sel] : null, f = (x) => (cut ? df(x) : nf(x));
+    const title = tr ? d.trend.title : avg ? (d.cat === 'mg' ? 'Учасників на одній зустрічі' : 'Підлітків на одному клубі') : d.chart.title;
+    // підпис вибраного стовпчика: роль, дата клубу, місяць чи тиждень
+    const ROLE = { Кап: 'Капітани', Адм: 'Адміни команд', Лід: 'Лідери', Пом: 'Помічники', Сах: 'Сахарок', Вол: 'Волонтери' };
+    const name = !cur ? '' : roles ? ROLE[cur.label] || cur.label : cur.wk && !(d.club && d.cat === 'club') ? 'Тиждень від ' + cur.label : cur.label;
+    const hasRep = !!d.club && d.cat === 'club' && cur && cur.wk && cur.v;
+    return `<div class="card st-chart"><h2>${esc(title)}</h2>${tabs}
+      ${cur ? `<div class="cb-read"><b class="num">${f(cur.v)}</b><span class="grow"><b>${esc(name)}</b><span>${was != null ? esc(prevLabel(d).toLowerCase()) + ': ' + f(was) : tr ? 'на початку ' + nf(d.trend.from) : 'торкнись стовпчика'}</span></span>${hasRep ? `<button type="button" class="cta" data-a="stBarOpen" data-w="${esc(cur.wk)}">Звіт${icon('go', 18)}</button>` : ''}</div>` : ''}
+      ${comboChart(items, { prev, h: 150, sel, line: !roles, now: tr ? '' : stPeriodLabel(st), was: prevLabel(d), short: (x) => (cut ? df(x) : x >= 10000 ? Math.round(x / 1000) + 'k' : x >= 1000 ? df(x / 1000) + 'k' : nf(x)) })}</div>`;
+  }
+  // ── живий графік: світлі стовпчики ростуть хвилею, по них біжить лінія з квадратиками ──
+  // стовпчики — вибраний період, лінія — той самий відрізок попереднього (немає з чим порівняти — лінія йде по верхівках)
+  const prevLabel = (d) => { const t = d.cmpLabel || ''; return /торік/.test(t) ? 'Торік' : S.stats.period === 'prev' ? 'Місяцем раніше' : /місяця/.test(t) ? 'Минулий місяць' : 'Попередній період'; };
+  function comboChart(items, o) {
+    const n = items.length; if (!n) return '';
+    let pv = (o.prev || []).slice(0, n); const cmp = o.line !== false && pv.length > 1 && pv.some((x) => x);
+    if (!cmp) pv = o.line === false || n < 2 ? [] : items.map((x) => x.v);
+    const H = o.h, mx = Math.max.apply(null, items.map((x) => x.v).concat(cmp ? pv : [], [1]));
+    const y = (v) => Math.max(3, Math.round(v / mx * H)), x = (k) => (k + .5) / n * 100, step = n <= 8 ? 1 : Math.ceil(n / 6), tap = o.sel != null;
+    const show = (k) => (n - 1 - k) % step === 0, tag = tap ? 'button type="button"' : 'span', end = tap ? 'button' : 'span';
+    return `<span class="cb${tap ? ' tap' : ''}" style="--h:${H}px" data-h="${H}" data-k="${esc(items.map((z) => z.label + z.v).join() + '|' + pv.join())}" data-y="${pv.map(y).join()}">
+      ${cmp ? `<span class="cb-leg"><span><i class="b"></i>${esc(o.now)}</span><span><i class="l"></i>${esc(o.was)}</span></span>` : ''}
+      <span class="cb-plot"><span class="cb-bars">${items.map((z, k) => `<${tag} class="cb-b${k === o.sel ? ' sel' : ''}"${tap ? ` data-a="stBar" data-l="${esc(z.label)}" aria-pressed="${k === o.sel}" aria-label="${esc(z.label)}: ${o.short(z.v)}${cmp && pv[k] != null ? ', ' + esc(o.was.toLowerCase()) + ' ' + o.short(pv[k]) : ''}"` : ''}><i style="height:${y(z.v)}px"></i></${end}>`).join('')}</span>
+        ${pv.length ? `<svg viewBox="0 0 100 ${H}" preserveAspectRatio="none" aria-hidden="true">${['h', 'l'].map((c) => `<polyline class="${c}" points="${pv.map((v, k) => x(k).toFixed(2) + ',' + (H - y(v))).join(' ')}"/>`).join('')}</svg>${pv.map((v, k) => `<i class="cb-d${k === o.sel ? ' sel' : ''}" style="left:${x(k).toFixed(2)}%;bottom:${y(v)}px"></i>`).join('')}<i class="cb-d head" hidden></i>` : ''}</span>
+      <span class="cb-ax">${items.map((z, k) => `<span class="${k === o.sel ? 'sel' : ''}">${n <= 12 ? `<b>${z.v ? o.short(z.v) : '–'}</b>` : ''}<span>${show(k) ? esc(z.label) : ''}</span></span>`).join('')}</span></span>`;
+  }
+  // програє графік; якщо екран перемалювався посеред руху — продовжує з того ж місця
+  const CB = { k: '', t0: 0 };
+  function playCombo(play) {
+    const box = $app.querySelector('.cb'); if (!box) { CB.k = ''; return; }
+    const key = S.stats.cat + '|' + box.dataset.k, now0 = performance.now();
+    if (play || key !== CB.k) CB.t0 = now0;
+    CB.k = key;
+    const B = [].slice.call(box.querySelectorAll('.cb-b i')), n = B.length, D = Math.min(2300, 800 + n * 140);
+    if (CALM.matches || now0 - CB.t0 >= D) return;
+    const H = Number(box.dataset.h), Y = box.dataset.y ? box.dataset.y.split(',').map(Number) : [];
+    const dots = [].slice.call(box.querySelectorAll('.cb-d:not(.head)')), head = box.querySelector('.head'), lines = box.querySelectorAll('polyline'), nums = box.querySelectorAll('.cb-ax b'), late = $app.querySelectorAll('[data-late] > *');
+    const lim = (v) => Math.min(1, Math.max(0, v)), out = (v) => 1 - Math.pow(1 - v, 3), X = (k) => (k + .5) / n * 100, W = n + 2.2;
+    const frame = (t) => {
+      if (!box.isConnected) return;
+      const p = lim((t - CB.t0) / D), q = p * W, e = p >= 1;
+      B.forEach((b, k) => { const f = out(lim((q - k) / 2.2)); b.style.transform = e ? '' : 'scaleY(' + f.toFixed(3) + ')'; if (nums[k]) nums[k].style.opacity = e ? '' : f; });
+      if (Y.length) {
+        const hx = lim((q - 1.2) / (W - 1.2)) * (Y.length - 1), a = Math.floor(hx), r = hx - a, hy = a + 1 < Y.length ? Y[a] + (Y[a + 1] - Y[a]) * r : Y[a], px = X(a) + r / n * 100;
+        const pts = Y.slice(0, a + 1).map((v, k) => X(k).toFixed(2) + ',' + (H - v)).concat(r ? [px.toFixed(2) + ',' + (H - hy).toFixed(1)] : []).join(' ');
+        lines.forEach((l) => l.setAttribute('points', pts));
+        dots.forEach((el, k) => { el.style.opacity = e || k <= hx ? '' : 0; });
+        head.hidden = e; head.style.left = px + '%'; head.style.bottom = hy + 'px';
+      }
+      late.forEach((el, k) => { const f = out(lim((p - .62 - k * .08) / .22)); el.style.opacity = e ? '' : f; el.style.transform = e ? '' : 'translateY(' + ((1 - f) * 18).toFixed(1) + 'px)'; });
+      if (!e) requestAnimationFrame(frame);
+    };
+    frame(now0);
   }
   // міні-графік у рядку
   function sparkSvg(a, color) {
@@ -3727,7 +3756,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.statsCat = (d) => {
     if (d.c === 'my') return go('mystats');
     S.dir = d.c === 'overview' ? -1 : 1;
-    S.stats.cat = d.c; S.stats.chartV = ''; S.stats.histHi = ''; loadStats(); window.scrollTo(0, 0);
+    S.stats.cat = d.c; S.stats.chartV = ''; S.stats.sel = ''; S.stats.histHi = ''; loadStats(); window.scrollTo(0, 0);
   };
   A.stSheet = (d) => { S.stSheet = { v: d.v, open: {}, cmp: d.v === 'scope' && S.pick.stats && S.pick.stats.keys.length > 1, sel: S.pick.stats && S.pick.stats.keys.length > 1 ? S.pick.stats.keys.slice() : [] }; render(); };
   A.stSheetClose = () => { S.stSheet = null; render(); };
@@ -3749,7 +3778,8 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.stCmpGo = () => { const L = S.stSheet.sel; if (L.length < 2) return; S.stSheet = null; makePick('stats', L, true); S.stats.histHi = ''; loadStats(); window.scrollTo(0, 0); };
   A.stAlAll = () => { S.stats.alAll = !S.stats.alAll; const y = window.scrollY; render(); window.scrollTo(0, y); };
   A.stChartV = (d) => { S.stats.chartV = d.v; const y = window.scrollY; render(); window.scrollTo(0, y); };
-  A.stBar = (d) => {
+  A.stBar = (d) => { S.stats.sel = d.l; const y = window.scrollY; render(); window.scrollTo(0, y); bump('.cb-d.sel', 'hit'); bump('.cb-read .num', 'num-up'); };
+  A.stBarOpen = (d) => {
     S.stats.histHi = d.w;
     const H = (S.stats.data && S.stats.data.club && S.stats.data.club.history) || [];
     const idx = H.findIndex((r) => wkOf(r.date) === d.w);

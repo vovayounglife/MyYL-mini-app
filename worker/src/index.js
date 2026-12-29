@@ -3654,6 +3654,9 @@ API.stats = function (c0, d) {
     const pr = prevRange_(customRange_(d));
     const prev = computeStats_(c, scope, cat, 'custom', cats, scopes, pr);
     out.cmpLabel = pr.label;
+    // лінія «минулого разу» на графіку — лише коли обидва відрізки поділено однаково (по тижнях або по місяцях)
+    const pb = (prev.chart && prev.chart.bars) || [], ob = (out.chart && out.chart.bars) || [];
+    if (out.range && pb.length > 1 && ob.length > 1 && !pb[0].wk === !ob[0].wk) out.chart.prev = pb.map((b) => ({ v: b.v, n: b.n }));
     out.kpis.forEach((k, i) => {
       const a = kpiNum_(k.v), b = prev.kpis[i] ? kpiNum_(prev.kpis[i].v) : null;
       if (a == null || b == null || prev.kpis[i].l !== k.l) return;
