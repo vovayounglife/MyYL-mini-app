@@ -73,6 +73,8 @@
     reload: 'M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6',
     check: 'M20 6L9 17l-5-5',
     doc: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5',
+    sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+    moon: 'M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7z',
     phoneApp: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2',
     bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
     ws: 'M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v6h-4z',
@@ -580,6 +582,18 @@
       if (hsSaved[k] == null ? l > p.clientWidth - 40 : (l < p.scrollLeft || r > p.scrollLeft + p.clientWidth)) p.scrollLeft = l - (p.clientWidth - on.offsetWidth) / 2;
     });
   }
+  // ───────────── ТЕМА ─────────────
+  // світла, темна або як на телефоні; вибір лишається на цьому пристрої
+  const themePref = () => { try { const t = localStorage.getItem('yl:theme'); return t === 'light' || t === 'dark' ? t : 'auto'; } catch (e) { return 'auto'; } };
+  function paintTheme() {
+    const p = themePref(), dark = p === 'auto' ? tg.colorScheme === 'dark' : p === 'dark', bg = dark ? '#000000' : '#efeff2', m = document.querySelector('meta[name="theme-color"]');
+    document.documentElement.classList.toggle('dark', dark);
+    if (m) m.content = bg;
+    try { tg.setHeaderColor(bg); } catch (e) { try { tg.setHeaderColor('secondary_bg_color'); } catch (e2) { /* старий Telegram */ } }
+    try { tg.setBackgroundColor && tg.setBackgroundColor(bg); } catch (e) { /* ок */ }
+    try { tg.setBottomBarColor && tg.setBottomBarColor(bg); } catch (e) { /* ок */ }
+  }
+  const themeCard = () => `<div class="card theme-c menu-g"><h2 id="thmT">Тема</h2><div class="seg" role="radiogroup" aria-labelledby="thmT" data-find="тема світла темна авто оформлення вигляд">${[['light', 'sun', 'Світла'], ['dark', 'moon', 'Темна'], ['auto', 'phoneApp', 'Авто']].map((t) => `<button type="button" role="radio" aria-checked="${themePref() === t[0]}" class="${themePref() === t[0] ? 'on' : ''}" data-a="themeSet" data-v="${t[0]}">${icon(t[1], 20)}<span>${t[2]}</span></button>`).join('')}</div></div>`;
   // ───────────── РУХ ─────────────
   const CALM = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   // цифри швидко дораховуються до свого значення; текст навколо («₴», «з 5») не чіпаємо
@@ -2715,6 +2729,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     let h = header('Меню'), adminAt = -1;
     h += `<label class="menu-find">${icon('search', 20)}<span class="sr">Пошук у меню</span><input class="in" type="search" placeholder="Знайти розділ" data-live="menuFind" autocomplete="off"></label><div id="menuList">`;
     h += `<div class="card list menu-g me-card"><button type="button" class="li" data-a="tabGo" data-s="profile" data-find="мій профіль ${esc(((me().user || {}).name || first()).toLowerCase())}">${myAvatar()}<span class="grow"><b>${esc((me().user || {}).name || first())}</b><span class="small muted">${esc(myLine() || 'Мій профіль')}</span></span>${icon('chev', 18)}</button></div>`;
+    h += themeCard();
     moreSections().forEach(([t, items], i) => {
       if (!items.length) return;
       if (t === 'Адмінка') { h += `<details class="menu-g sect adm"><summary><h2>Адмінка</h2>${items.some((x) => x.badge) ? '<span class="badge">!</span>' : ''}${icon('chev', 18)}</summary>` + list(items); adminAt = h.length; h += '</details>'; return; }
@@ -3180,6 +3195,13 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.knownFilter = (d) => { S.known.stage = S.known.stage === d.st ? '' : d.st; haptic('light'); S.listIn = true; render(); };
   A.addDateCh = (d, el) => { S.add.date = el.value; render(); };
   A.addDay = (d) => { S.add.date = d.v; render(); };
+  A.themeSet = (d) => {
+    if (themePref() === d.v) return;
+    try { if (d.v === 'auto') localStorage.removeItem('yl:theme'); else localStorage.setItem('yl:theme', d.v); } catch (e) { return toast('На цьому пристрої не вдалося запамʼятати тему'); }
+    const go1 = () => { paintTheme(); const y = window.scrollY; render(); window.scrollTo(0, y); };
+    haptic('light');
+    if (document.startViewTransition && !CALM.matches) document.startViewTransition(go1); else go1();
+  };
   A.tab = (d) => { if (d.s === 'stats') S.stats.cat = 'overview'; go(d.s); };
   A.tabGo = (d) => go(d.s);
   A.susSel = (d) => { const s0 = S.sus.sel; if (s0[d.k]) delete s0[d.k]; else s0[d.k] = true; const y = window.scrollY; render(); window.scrollTo(0, y); };
@@ -5602,25 +5624,17 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     if (!IN_TG) {
       document.documentElement.classList.add('standalone');
       if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js'); } catch (e) { /* ок */ } }
-      if (tg.colorScheme === 'dark') document.documentElement.classList.add('dark');
-      tg.onEvent('themeChanged', () => document.documentElement.classList.toggle('dark', tg.colorScheme === 'dark'));
+      paintTheme();
+      tg.onEvent('themeChanged', paintTheme);
       if (!SESSION || !SESSION.token) return renderLogin();
     }
     tg.ready();
     tg.expand();
     // гортання довгих списків не має згортати застосунок у Telegram
     try { if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); } catch (e) { /* старий Telegram */ }
-    if (tg.colorScheme === 'dark') document.documentElement.classList.add('dark');
     // шапка й фон Telegram — у тон скляного фону
-    const paint = () => {
-      const dark = tg.colorScheme === 'dark';
-      document.documentElement.classList.toggle('dark', dark);
-      try { tg.setHeaderColor(dark ? '#000000' : '#efeff2'); } catch (e) { try { tg.setHeaderColor('secondary_bg_color'); } catch (e2) { /* старий Telegram */ } }
-      try { tg.setBackgroundColor && tg.setBackgroundColor(dark ? '#000000' : '#efeff2'); } catch (e) { /* ок */ }
-      try { tg.setBottomBarColor && tg.setBottomBarColor(dark ? '#000000' : '#efeff2'); } catch (e) { /* ок */ }
-    };
-    paint();
-    tg.onEvent('themeChanged', paint);
+    paintTheme();
+    tg.onEvent('themeChanged', paintTheme);
     // повноекранний Telegram: кнопки Close / ⌄ / ⋯ лежать поверх застосунку — відсуваємо вміст нижче
     const safeTop = () => {
       const a = (tg.safeAreaInset && tg.safeAreaInset.top) || 0;

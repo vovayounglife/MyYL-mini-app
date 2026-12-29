@@ -1100,6 +1100,9 @@ html.dark .kst button.on { background: #fff; color: #121213; } html.dark .kst bu
 /* меню */
 .menu-find .in { min-height: 56px; border-radius: 28px; padding-left: 50px; } .menu-find > svg { left: 18px; top: 18px; }
 .me-card, .me-card .li { background: var(--ink); color: var(--on-ink); } .me-card .li { min-height: 88px; } .me-card .muted, .me-card .li > svg:last-child { color: var(--on-ink2); } .me-card .avatar.lg { width: 56px; height: 56px; font-size: 18px; background: var(--accent); color: var(--on-accent); } .me-card b { font-size: 19px; font-weight: 500 !important; letter-spacing: -.02em; }
+.theme-c { display: flex; flex-direction: column; gap: 12px; padding: 16px; } .theme-c .seg { background: var(--in); } .theme-c .seg button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 52px; padding: 0 10px; white-space: nowrap; } .theme-c .seg svg { flex: none; }
+@media (max-width: 374px) { .theme-c .seg button { gap: 5px; padding: 0 6px; font-size: 13px; } .theme-c .seg svg { width: 17px; height: 17px; } }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .35s; }
 .menu-t button { min-height: 116px; border-radius: 24px; } .menu-t .rnd { width: 44px; height: 44px; }
 
 /* ═══════════════ СТАТИСТИКА ═══════════════ */
