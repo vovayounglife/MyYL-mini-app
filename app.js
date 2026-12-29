@@ -1325,7 +1325,7 @@
   // «Що показати» — компактна сітка у два рядки, першою — «Моя»
   const CAT_IC = { my: ['profile', 'cc-pink'], overview: ['stats', 'cc-teal'], people: ['tree', 'cc-blue'], club: ['club', 'cc-coral'], mg: ['mg', 'cc-purple'], kr: ['kr', 'cc-blue'], known: ['known', 'cc-yellow'], finance: ['finance', 'cc-green'] };
   const statsTitle = (d) => (S.stats.cat === 'overview' ? 'Статистика' : ((d && d.cats || []).filter((c) => c.key === S.stats.cat)[0] || { label: 'Статистика' }).label);
-  const barsHtml = (bars, h, cls) => { const mx = Math.max.apply(null, bars.concat([1])); return `<span class="${cls}">${bars.map((v) => `<i style="height:${Math.max(3, Math.round(v / mx * h))}px"></i>`).join('')}</span>`; };
+  const barsHtml = (bars, h, cls) => { const mx = Math.max.apply(null, bars.concat([1])); return `<span class="${cls}">${bars.map((v) => `<i style="height:${v ? Math.max(4, Math.round(v / mx * h)) : 0}px"></i>`).join('')}</span>`; };
   // огляд: клуби — головна картка з графіком, решта розділів — плитки; дотик відкриває розділ
   function overviewBlock(d) {
     const L = d.sections || [], cl = L.filter((x) => x.key === 'club')[0], bars = (d.chart && d.chart.bars) || [];
