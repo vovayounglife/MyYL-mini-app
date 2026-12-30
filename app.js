@@ -567,6 +567,7 @@
       if (v != null) x.scrollLeft = v;
       else { const on = x.querySelector('.pk-c.on'); if (on && on.offsetLeft + on.offsetWidth > x.clientWidth) x.scrollLeft = on.offsetLeft - 24; }
     });
+    paintScene();
     if (S.toast) document.body.insertAdjacentHTML('beforeend', document.querySelector('.toast') ? '' : `<div class="toast" role="status">${esc(S.toast)}</div>`);
     syncBack();
     glide();
@@ -582,6 +583,47 @@
       if (hsSaved[k] == null ? l > p.clientWidth - 40 : (l < p.scrollLeft || r > p.scrollLeft + p.clientWidth)) p.scrollLeft = l - (p.clientWidth - on.offsetWidth) / 2;
     });
   }
+  // ───────────── СЦЕНА ─────────────
+  // намальовані люди позаду екрана: тло + аркуш із фігурами (тіло й голова окремо, щоб трохи рухались)
+  // a: розмір аркуша, t: верх людей, p: [опора x,y, шия x,y, тіло [x,y в аркуші, x,y у сцені, w,h], голова […]]
+  const SC_W = 780, SC_H = 1300;
+  const SCENE = {home:{a:[520,393],t:506,p:[[390,690,390,577,[176,0,299,559,167,156],[438,160,352,506,75,90]],[562,713,564,609,[345,0,465,592,132,145],[0,306,527,532,85,87]],[221,714,219,608,[134,160,186,591,125,142],[261,160,177,541,78,107]],[239,779,236,660,[0,160,199,641,132,144],[87,306,190,582,91,87]],[541,781,544,663,[0,0,454,644,174,158],[341,160,502,588,95,101]]]},known:{a:[520,255],t:414,p:[[477,727,479,537,[154,0,391,516,136,240],[388,0,429,454,96,94]],[307,727,305,525,[0,0,247,503,152,255],[292,0,259,414,94,121]]]},stats:{a:[520,329],t:368,p:[[561,599,566,437,[0,0,503,374,127,242],[0,244,531,368,72,85]],[446,658,447,498,[383,0,390,481,117,197],[244,244,413,431,70,76]],[333,709,331,552,[129,0,251,519,138,213],[160,244,289,485,82,78]],[221,755,217,601,[269,0,161,584,112,197],[74,244,174,525,84,84]]]},more:{a:[520,631],t:433,p:[[559,748,565,532,[0,0,448,465,188,288],[182,536,522,456,89,85]],[334,748,332,532,[178,290,216,513,232,241],[0,536,285,446,94,95]],[220,751,214,533,[0,290,156,514,176,244],[412,290,168,457,88,116]],[447,751,449,515,[190,0,322,495,253,262],[96,536,407,433,84,95]]]},plus:{a:[520,246],t:493,p:[[387,678,387,565,[269,0,316,547,130,112],[84,156,350,493,75,86]],[571,727,575,615,[0,0,476,597,130,154],[401,0,533,524,80,102]],[208,729,205,616,[132,0,174,598,135,154],[0,156,168,545,82,90]]]},profile:{a:[520,277],t:523,p:[[515,732,517,612,[235,0,430,593,132,174],[369,0,472,524,98,99]],[290,735,289,605,[0,0,221,584,233,180],[0,182,242,523,98,95]]]},calendar:{a:[520,467],t:451,p:[[329,750,329,544,[297,0,261,526,127,226],[203,249,282,463,90,90]],[579,753,586,529,[0,0,505,509,167,247],[295,249,546,451,85,89]],[207,753,203,554,[0,249,140,537,123,218],[125,249,164,485,76,109]],[451,753,454,550,[169,0,384,519,126,236],[382,249,418,480,77,81]]]}};
+  const SC_OF = { home: 'home', known: 'known', stats: 'stats', mystats: 'stats', ach: 'stats', more: 'more', team: 'more', structure: 'more', myyl: 'more', ws: 'more', add: 'plus', club: 'plus', clubIdeas: 'plus', bank: 'plus', profile: 'profile', calendar: 'calendar', tasks: 'calendar', polls: 'calendar' };
+  // на цих екранах люди видно повністю, на решті сцена лишається тихим тлом
+  const scHero = () => ({ home: !S.homeEdit, known: !(S.known && (S.known.detail || S.known.edit || S.known.bulk)), stats: true, more: true, profile: !S.roleReq, calendar: !S.ev && !S.evForm })[S.screen] === true;
+  function scSprite(c, k, q, org, d) {
+    const a = c.a, pc = (x) => (x * 100).toFixed(3) + '%';
+    return `<i class="sc-${k}" style="left:${pc(q[2] / SC_W)};top:${pc(q[3] / SC_H)};width:${pc(q[4] / SC_W)};height:${pc(q[5] / SC_H)};background-size:${pc(a[0] / q[4])} ${pc(a[1] / q[5])};background-position:${pc(q[0] / (a[0] - q[4]))} ${pc(q[1] / (a[1] - q[5]))};transform-origin:${pc((org[0] - q[2]) / q[4])} ${pc((org[1] - q[3]) / q[5])};animation-delay:${d}s"></i>`;
+  }
+  function paintScene() {
+    const key = SC_OF[S.screen] || 'more', c = SCENE[key], main = $app.querySelector('.main'), hero = scHero() && main;
+    let el = document.getElementById('scene');
+    if (!el) { document.body.insertAdjacentHTML('afterbegin', '<div id="scene" aria-hidden="true"></div>'); el = document.getElementById('scene'); document.documentElement.classList.add('has-scene'); }
+    if (el.dataset.k !== key) {
+      const old = el.querySelector('.sc:not(.bye)'), u = (n) => `url(&quot;scenes/${key}-${n}.webp?v=1&quot;)`;
+      if (old) { old.classList.add('bye'); setTimeout(() => old.remove(), 450); }
+      el.dataset.k = key;
+      el.insertAdjacentHTML('beforeend', `<div class="sc" style="--t:${(c.t / SC_H * 100).toFixed(1)}%;--l:${u('l')};--d:${u('d')};--lp:${u('l-p')};--dp:${u('d-p')}"><div class="sc-bg"></div>${c.p.map((p, i) => `<div class="sc-p" style="transform-origin:${(p[0] / SC_W * 100).toFixed(2)}% ${(p[1] / SC_H * 100).toFixed(2)}%;animation-delay:${-1.7 * i}s">${scSprite(c, 'b', p[4], p, 0)}${p[5] ? scSprite(c, 'h' + i % 3, p[5], [p[2], p[3]], -2.3 * i) : ''}</div>`).join('')}</div>`);
+    }
+    el.classList.toggle('calm', !hero);
+    let top = 0;
+    if (hero) {
+      const first = main.querySelector('.hello') || main.firstElementChild;
+      first.insertAdjacentHTML('afterend', '<div class="sc-gap" aria-hidden="true"></div>');
+      top = first.offsetTop + first.offsetHeight + ($app.offsetTop || 0);
+    }
+    el.style.setProperty('--y', (top - c.t / SC_W * el.clientWidth + (hero ? 6 : 120)).toFixed(1) + 'px');
+    scScroll();
+  }
+  // сцена відстає від карток, коли гортаєш: так з'являється глибина; далеко внизу рух спиняємо
+  let scTick = 0;
+  function scScroll() {
+    scTick = 0; const el = document.getElementById('scene'); if (!el) return;
+    const y = window.scrollY; el.classList.toggle('off', y > 520 || document.hidden);
+    el.style.transform = CALM.matches ? '' : `translate3d(-50%, ${(-Math.min(y, 900) * .3).toFixed(1)}px, 0)`;
+  }
+  window.addEventListener('scroll', () => { if (!scTick) scTick = requestAnimationFrame(scScroll); }, { passive: true });
+  document.addEventListener('visibilitychange', scScroll);
   // ───────────── ТЕМА ─────────────
   // світла, темна або як на телефоні; вибір лишається на цьому пристрої
   const themePref = () => { try { const t = localStorage.getItem('yl:theme'); return t === 'light' || t === 'dark' ? t : 'auto'; } catch (e) { return 'auto'; } };

@@ -1222,3 +1222,38 @@ nav.tabs .nav-plus svg { transition: transform .35s var(--spring); } nav.tabs .n
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .sp { display: none; } }
 #app { overflow-x: clip; }
 .main.play .st-tiles button { animation: popIn .45s var(--spring) backwards; } .st-tiles button:nth-child(2) { animation-delay: .05s; } .st-tiles button:nth-child(3) { animation-delay: .1s; } .st-tiles button:nth-child(4) { animation-delay: .15s; } .st-tiles button:nth-child(5) { animation-delay: .2s; }
+
+/* ═══════════════ СЦЕНА Й СКЛО ═══════════════ */
+#scene { position: fixed; z-index: 0; top: var(--y, 0); left: 50%; width: 100%; max-width: 440px; aspect-ratio: 780 / 1300; transform: translate3d(-50%, 0, 0); pointer-events: none; transition: opacity .4s; }
+#scene::before { content: ''; position: absolute; left: 0; right: 0; bottom: 99.8%; height: 60vh; background: #ececec; } html.dark #scene::before { background: #000; }
+.sc { position: absolute; inset: 0; animation: scIn .5s ease; } .sc.bye { opacity: 0; transition: opacity .4s; } @keyframes scIn { from { opacity: 0; } }
+.sc-bg { position: absolute; inset: 0; background: var(--l) 0 0 / 100% 100% no-repeat; }
+.sc::after { content: ''; position: absolute; left: 0; right: 0; top: 62%; bottom: -1px; background: linear-gradient(transparent, var(--bg)); }
+.sc::before { content: ''; position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: var(--t); background: linear-gradient(#ececec 30%, rgba(236, 236, 236, .72) 78%, rgba(236, 236, 236, 0)); } html.dark .sc::before { background: linear-gradient(#000 30%, rgba(0, 0, 0, .66) 78%, transparent); }
+.sc-h0, .sc-h1, .sc-h2, .sc-b { z-index: 2; }
+.sc-p { position: absolute; inset: 0; animation: scSway 6.8s ease-in-out infinite; } .sc-p i { position: absolute; background-image: var(--lp); background-repeat: no-repeat; }
+html.dark .sc-bg { background-image: var(--d); } html.dark .sc-p i { background-image: var(--dp); }
+.sc-h0 { animation: scNod 5.4s ease-in-out infinite; } .sc-h1 { animation: scTilt 7.3s ease-in-out infinite; } .sc-h2 { animation: scNod 8.1s ease-in-out infinite reverse; }
+@keyframes scSway { 0%, 100% { transform: rotate(-.45deg) scaleY(1); } 50% { transform: rotate(.45deg) scaleY(1.008); } }
+@keyframes scNod { 0%, 52%, 100% { transform: none; } 60% { transform: rotate(3deg) translateY(1px); } 68% { transform: rotate(-.5deg); } 76% { transform: rotate(3deg) translateY(1px); } 88% { transform: none; } }
+@keyframes scTilt { 0%, 20%, 100% { transform: rotate(-1.5deg); } 40%, 78% { transform: rotate(4deg); } }
+#scene.off .sc *, #scene.calm .sc * { animation-play-state: paused; } #scene.calm { opacity: .3; filter: blur(3px); }
+@media (min-width: 441px) { #scene { -webkit-mask: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); mask: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); } }
+.sc-gap { flex: none; height: 118px; animation: none !important; } .scr-home .sc-gap { height: 136px; }
+
+/* скло: картки просвічують сцену, світлий край згори й м'яка тінь дають об'єм */
+html.has-scene { --gl: rgba(255, 255, 255, .64); --gl2: rgba(255, 255, 255, .80); --gli: rgba(18, 18, 19, .06); --glk: rgba(19, 19, 20, .80); --glo: rgba(255, 124, 69, .74); --glb: saturate(1.6) blur(14px); --muted: #55555d;
+  --glsh: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 0 0 1px rgba(255, 255, 255, .42), 0 14px 30px -14px rgba(74, 46, 28, .34); --glsk: inset 0 1px 0 rgba(255, 255, 255, .30), inset 0 0 0 1px rgba(255, 255, 255, .08), 0 14px 30px -14px rgba(40, 24, 14, .5); }
+html.dark.has-scene { --gl: rgba(30, 28, 31, .62); --gl2: rgba(38, 36, 39, .84); --gli: rgba(255, 255, 255, .10); --glk: rgba(24, 23, 26, .72); --glo: rgba(255, 124, 69, .90); --muted: #b6b6bd;
+  --glsh: inset 0 1px 0 rgba(255, 255, 255, .24), inset 0 0 0 1px rgba(255, 255, 255, .07), 0 16px 34px -14px #000; --glsk: var(--glsh); }
+.has-scene .main > .card, .has-scene .main .menu-g.card, .has-scene #menuList > .card, .has-scene .main > .seg, .has-scene .main > * > .card:not(.card .card) { --in: var(--gli); background: var(--gl); -webkit-backdrop-filter: var(--glb); backdrop-filter: var(--glb); box-shadow: var(--glsh); }
+.has-scene .hello .icon-btn, .has-scene .main > .row > .icon-btn:not(.accent), .has-scene .wait button, .has-scene .days > *:not(.now), .has-scene .menu-t button, .has-scene .kst button:not(.on), .has-scene .st-tiles button, .has-scene .mini-stat, .has-scene .main > .ev, .has-scene .main > * > .ev, .has-scene .short-i, .has-scene .menu-find .in, .has-scene .main > .pills .pill:not(.on), .has-scene .st-pick, .has-scene .st-up { --in: var(--gli); background: var(--gl2); box-shadow: var(--glsh); }
+.has-scene .main button.cl-home, .has-scene .main > .duty, .has-scene #menuList > .card.me-card { background: var(--glk); -webkit-backdrop-filter: var(--glb); backdrop-filter: var(--glb); box-shadow: var(--glsk); } .has-scene .me-card .li { background: none; }
+.has-scene .mw .mw-a, .has-scene .mw.cut .mw-a, .has-scene .mw-club { background: linear-gradient(135deg, rgba(255, 255, 255, .30), rgba(255, 255, 255, 0) 42%), var(--glo); -webkit-backdrop-filter: var(--glb); backdrop-filter: var(--glb); }
+.has-scene .mw .mw-a { box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .6), inset 0 0 0 1px rgba(255, 255, 255, .22); } .has-scene .mw-club { margin-top: 0; background: var(--glo); }
+.has-scene .mw.cut .mw-a { -webkit-mask: radial-gradient(circle at 0 100%, transparent 10px, #000 10.6px) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 100%, transparent 10px, #000 10.6px) 100% 0 / 51% 100% no-repeat; mask: radial-gradient(circle at 0 100%, transparent 10px, #000 10.6px) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 100%, transparent 10px, #000 10.6px) 100% 0 / 51% 100% no-repeat; }
+.has-scene .mw-club { -webkit-mask: radial-gradient(circle at 0 0, transparent 10px, #000 10.6px) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 0, transparent 10px, #000 10.6px) 100% 0 / 51% 100% no-repeat; mask: radial-gradient(circle at 0 0, transparent 10px, #000 10.6px) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 0, transparent 10px, #000 10.6px) 100% 0 / 51% 100% no-repeat; }
+.has-scene .mw-btn:not(.on) { background: rgba(255, 255, 255, .24); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+.has-scene .main > .st-hero, .has-scene .main > .card.st-hero, .has-scene .main > .card.st-chart, .has-scene .main > * > .card.st-hero:not(.card .card), .has-scene .main > * > .card.st-chart:not(.card .card) { background: var(--glo); -webkit-backdrop-filter: var(--glb); backdrop-filter: var(--glb); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 14px 30px -14px rgba(120, 52, 18, .5); }
+.has-scene .st-bar { background: none; } .has-scene .menu-find .in, .has-scene .st-pick, .has-scene .st-up { -webkit-backdrop-filter: var(--glb); backdrop-filter: var(--glb); } .has-scene .menu-find > svg { z-index: 1; }
+.has-scene nav.tabs .in-nav, .has-scene nav.tabs .nav-plus { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 12px 26px -10px rgba(40, 24, 14, .5); }
