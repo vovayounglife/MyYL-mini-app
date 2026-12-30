@@ -4799,7 +4799,10 @@ async function tgForm(env, method, form) {
 async function sendAll(env, msgs) {
   const out = [];
   for (const m of msgs) {
-    const r = await tg(env, 'sendMessage', Object.assign({ chat_id: m.chat_id, text: m.text, parse_mode: 'HTML', disable_web_page_preview: true }, m.extra || {}));
+    // extra.photo — адреса картинки: тоді текст іде підписом під нею (до 1024 знаків); extra.bc — номер розсилки для підрахунку доставлених
+    const { bc, photo, ...extra } = m.extra || {};
+    const r = photo ? await tg(env, 'sendPhoto', Object.assign({ chat_id: m.chat_id, photo: photo, caption: m.text, parse_mode: 'HTML' }, extra))
+      : await tg(env, 'sendMessage', Object.assign({ chat_id: m.chat_id, text: m.text, parse_mode: 'HTML', disable_web_page_preview: true }, extra));
     out.push(r);
     if (r.error_code === 429) break; // Telegram просить зачекати — решта лишиться в черзі
     if (msgs.length > 20) await new Promise((res) => setTimeout(res, 40));
@@ -4814,13 +4817,18 @@ async function drainOutbox(env, n) {
     .bind(now, now - 5 * 60 * 1000, n).all();
   const rows = (rs.results || []).sort((a, b) => a.id - b.id);
   if (!rows.length) return 0;
-  const res = await sendAll(env, rows.map((r) => ({ chat_id: r.chat_id, text: r.text, extra: r.extra ? JSON.parse(r.extra) : null })));
+  const msgs = rows.map((r) => ({ chat_id: r.chat_id, text: r.text, extra: r.extra ? JSON.parse(r.extra) : null }));
+  const res = await sendAll(env, msgs);
   // надіслані (або назавжди недоступні: бот заблоковано тощо) — прибираємо; при 429 решта повернеться в чергу
   const done = rows.filter((r, i) => res[i] && res[i].error_code !== 429).map((r) => r.id);
   const back = rows.filter((r, i) => !res[i] || res[i].error_code === 429).map((r) => r.id);
   const st = [];
   if (done.length) st.push(env.DB.prepare('DELETE FROM outbox WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(done)));
   if (back.length) st.push(env.DB.prepare('UPDATE outbox SET claimed = NULL WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(back)));
+  // розсилки з номером: скільки дійшло (bcok) і скільки ні (bcno), щоб можна було перевірити
+  const tally = {};
+  msgs.forEach((m, i) => { if (m.extra && m.extra.bc && res[i] && res[i].error_code !== 429) { const k = (res[i].ok ? 'bcok:' : 'bcno:') + m.extra.bc; tally[k] = (tally[k] || 0) + 1; } });
+  Object.keys(tally).forEach((k) => st.push(env.DB.prepare('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = v + excluded.v').bind(k, tally[k])));
   if (st.length) await env.DB.batch(st);
   return done.length;
 }
