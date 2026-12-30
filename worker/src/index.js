@@ -4800,14 +4800,29 @@ async function sendAll(env, msgs) {
   const out = [];
   for (const m of msgs) {
     // extra.photo — адреса картинки: тоді текст іде підписом під нею (до 1024 знаків); extra.bc — номер розсилки для підрахунку доставлених
-    const { bc, photo, ...extra } = m.extra || {};
-    const r = photo ? await tg(env, 'sendPhoto', Object.assign({ chat_id: m.chat_id, photo: photo, caption: m.text, parse_mode: 'HTML' }, extra))
+    // extra.check — тиха перевірка, чи доступний чат: лише сигнал «друкує…», без повідомлення
+    const { bc, photo, check, ...extra } = m.extra || {};
+    const r = check ? await tg(env, 'sendChatAction', { chat_id: m.chat_id, action: 'typing' })
+      : photo ? await tg(env, 'sendPhoto', Object.assign({ chat_id: m.chat_id, photo: photo, caption: m.text, parse_mode: 'HTML' }, extra))
       : await tg(env, 'sendMessage', Object.assign({ chat_id: m.chat_id, text: m.text, parse_mode: 'HTML', disable_web_page_preview: true }, extra));
     out.push(r);
     if (r.error_code === 429) break; // Telegram просить зачекати — решта лишиться в черзі
     if (msgs.length > 20) await new Promise((res) => setTimeout(res, 40));
   }
+  await noteFails(env, msgs, out);
   return out;
+}
+
+// Кому не дійшло й чому (заблокував бота, видалив акаунт…) — таблиця bot_fail; щойно знову доходить, запис зникає
+async function noteFails(env, msgs, res) {
+  try {
+    const bad = [], good = [];
+    res.forEach((r, i) => { const id = String(msgs[i].chat_id); if (r.ok) good.push(id); else if (r.error_code !== 429) bad.push({ id: id, c: r.error_code || 0, d: String(r.description || '').slice(0, 200) }); });
+    const st = [];
+    if (good.length) st.push(env.DB.prepare('DELETE FROM bot_fail WHERE tg_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(good)));
+    if (bad.length) st.push(env.DB.prepare("INSERT OR REPLACE INTO bot_fail (tg_id, code, reason, at) SELECT json_extract(value, '$.id'), json_extract(value, '$.c'), json_extract(value, '$.d'), ? FROM json_each(?)").bind(nowIso(), JSON.stringify(bad)));
+    if (st.length) await env.DB.batch(st);
+  } catch (e) { console.warn('bot_fail: ' + (e && e.message)); }
 }
 
 // Надсилає до n повідомлень із черги. Рядки спершу «бронюються», тож паралельні запуски не дублюють.

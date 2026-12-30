@@ -49,6 +49,8 @@ CREATE INDEX IF NOT EXISTS finance_updated ON finance (updated);
 
 -- черга повідомлень у Telegram (великі розсилки йдуть частинами щохвилини)
 CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT, extra TEXT, created TEXT, claimed INTEGER);
+-- кому бот не зміг надіслати повідомлення і чому
+CREATE TABLE IF NOT EXISTS bot_fail (tg_id TEXT PRIMARY KEY, code INTEGER, reason TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS broadcasts (id TEXT PRIMARY KEY, text TEXT, audience TEXT, count INTEGER, author TEXT, created TEXT, author_id TEXT, kind TEXT);
 
 -- вхід в окремий застосунок через бота

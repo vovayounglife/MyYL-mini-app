@@ -1542,6 +1542,18 @@ ok(evr.length === 0, 'за 3 дні до події не нагадуємо — 
   ok(ph && ph.chat_id === '901' && ph.caption === 'Новий дизайн' && ph.photo === 'https://x.test/a.jpg' && ph.reply_markup.inline_keyboard[0][0].text === 'Відкрити' && !('bc' in ph) && !('text' in ph), 'фото з підписом і кнопкою');
   ok(tx && tx.chat_id === '902' && tx.text === 'Лише текст', 'звичайний текст іде як раніше');
   ok(raw.prepare("SELECT v FROM meta WHERE k = 'bcok:t1'").get().v === 1 && raw.prepare('SELECT COUNT(*) AS n FROM outbox').get().n === 0, 'доставлені пораховано, черга порожня');
+  // тиха перевірка: нічого не надсилає, а недоступних записує з причиною
+  const was = globalThis.fetch;
+  globalThis.fetch = async (url, opt) => JSON.parse(opt.body).chat_id === '903' ? new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' })) : was(url, opt);
+  add.run('903', '', JSON.stringify({ check: 1 }), ''); add.run('901', '', JSON.stringify({ check: 1 }), '');
+  sent.length = 0;
+  await W.scheduled({ scheduledTime: off.getTime() }, env, ectx);
+  let f = raw.prepare('SELECT * FROM bot_fail').all();
+  ok(f.length === 1 && f[0].tg_id === '903' && f[0].code === 403 && /blocked/.test(f[0].reason) && sent.length === 1 && sent[0].m === 'sendChatAction', 'недоступного записано, повідомлень немає');
+  globalThis.fetch = was;
+  add.run('903', '', JSON.stringify({ check: 1 }), '');
+  await W.scheduled({ scheduledTime: off.getTime() }, env, ectx);
+  ok(!raw.prepare('SELECT * FROM bot_fail').all().length, 'знову доступний: запис зник');
 }
 console.log(fails ? fails + ' FAILED' : 'ALL OK (cron)');
 if (fails) process.exit(1);
