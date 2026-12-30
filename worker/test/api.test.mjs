@@ -1530,5 +1530,18 @@ ok(evr.length === 0, 'за 3 дні до події не нагадуємо — 
   r = await api(CAP, 'teamCardSave', { teamId: capTeam.id, founded: '1800' });
   ok(!r.ok, 'неправильний рік');
 }
+// ── розсилка з картинкою ──
+{
+  const raw = env.DB.raw, kb = { inline_keyboard: [[{ text: 'Відкрити', url: 'https://t.me/yl_bot' }]] }, off = new Date(); off.setUTCMinutes(7);
+  raw.prepare('DELETE FROM outbox').run();
+  const add = raw.prepare('INSERT INTO outbox (chat_id, text, extra, created) VALUES (?,?,?,?)');
+  add.run('901', 'Новий дизайн', JSON.stringify({ photo: 'https://x.test/a.jpg', bc: 't1', reply_markup: kb }), ''); add.run('902', 'Лише текст', null, '');
+  sent.length = 0;
+  await W.scheduled({ scheduledTime: off.getTime() }, env, ectx);
+  const ph = sent.find((x) => x.m === 'sendPhoto'), tx = sent.find((x) => x.m === 'sendMessage');
+  ok(ph && ph.chat_id === '901' && ph.caption === 'Новий дизайн' && ph.photo === 'https://x.test/a.jpg' && ph.reply_markup.inline_keyboard[0][0].text === 'Відкрити' && !('bc' in ph) && !('text' in ph), 'фото з підписом і кнопкою');
+  ok(tx && tx.chat_id === '902' && tx.text === 'Лише текст', 'звичайний текст іде як раніше');
+  ok(raw.prepare("SELECT v FROM meta WHERE k = 'bcok:t1'").get().v === 1 && raw.prepare('SELECT COUNT(*) AS n FROM outbox').get().n === 0, 'доставлені пораховано, черга порожня');
+}
 console.log(fails ? fails + ' FAILED' : 'ALL OK (cron)');
 if (fails) process.exit(1);
