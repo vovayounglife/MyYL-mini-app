@@ -1231,7 +1231,7 @@ nav.tabs .nav-plus svg { transition: transform .35s var(--spring); } nav.tabs .n
 .sc::after { content: ''; position: absolute; left: 0; right: 0; top: 62%; bottom: -1px; background: linear-gradient(transparent, var(--bg)); }
 .sc::before { content: ''; position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: var(--t); background: linear-gradient(#ececec 30%, rgba(236, 236, 236, .72) 78%, rgba(236, 236, 236, 0)); } html.dark .sc::before { background: linear-gradient(#000 30%, rgba(0, 0, 0, .66) 78%, transparent); }
 .sc-h0, .sc-h1, .sc-h2, .sc-b { z-index: 2; }
-.sc-p { position: absolute; inset: 0; animation: scSway 6.8s ease-in-out infinite; } .sc-p i { position: absolute; background-image: var(--lp); background-repeat: no-repeat; }
+.sc-p { position: absolute; inset: 0; } .sc-p i { position: absolute; background-image: var(--lp); background-repeat: no-repeat; }
 html.dark .sc-bg { background-image: var(--d); } html.dark .sc-p i { background-image: var(--dp); }
 .sc-h0 { animation: scNod 5.4s ease-in-out infinite; } .sc-h1 { animation: scTilt 7.3s ease-in-out infinite; } .sc-h2 { animation: scNod 8.1s ease-in-out infinite reverse; }
 @keyframes scSway { 0%, 100% { transform: rotate(-.45deg) scaleY(1); } 50% { transform: rotate(.45deg) scaleY(1.008); } }
@@ -1257,3 +1257,80 @@ html.dark.has-scene { --gl: rgba(30, 28, 31, .62); --gl2: rgba(38, 36, 39, .84);
 .has-scene .main > .st-hero, .has-scene .main > .card.st-hero, .has-scene .main > .card.st-chart, .has-scene .main > * > .card.st-hero:not(.card .card), .has-scene .main > * > .card.st-chart:not(.card .card) { background: var(--glo); -webkit-backdrop-filter: var(--glb); backdrop-filter: var(--glb); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 14px 30px -14px rgba(120, 52, 18, .5); }
 .has-scene .st-bar { background: none; } .has-scene .menu-find .in, .has-scene .st-pick, .has-scene .st-up { -webkit-backdrop-filter: var(--glb); backdrop-filter: var(--glb); } .has-scene .menu-find > svg { z-index: 1; }
 .has-scene nav.tabs .in-nav, .has-scene nav.tabs .nav-plus { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 12px 26px -10px rgba(40, 24, 14, .5); }
+
+/* ═══════════════ ЖИТТЯ СЦЕН ═══════════════ */
+/* люди вистрибують по одному, тихо дихають; на дотик підстрибують */
+.sc-p { animation: scSway 6.8s ease-in-out infinite, scPop .55s var(--spring) backwards; animation-delay: calc(var(--i) * -1.7s), calc(.12s + var(--j) * .08s); }
+.sc-p.hop { animation: scSway 6.8s ease-in-out infinite, scPop .55s var(--spring) backwards, scHop .62s var(--ease); animation-delay: calc(var(--i) * -1.7s), 0s, 0s; }
+@keyframes scPop { from { scale: 0; } }
+@keyframes scHop { 0%, 100% { translate: 0 0; } 18% { translate: 0 1.1%; scale: 1.05 .93; } 52% { translate: 0 -4%; scale: .97 1.04; } 84% { translate: 0 .5%; scale: 1.03 .97; } }
+/* статистика й меню: час від часу хвиля по ряду; календар: компанія йде */
+.sc-k-stats .sc-p:not(.hop), .sc-k-more .sc-p:not(.hop) { animation: scSway 6.8s ease-in-out infinite, scPop .55s var(--spring) backwards, scWave 9s ease-in-out infinite; animation-delay: calc(var(--i) * -1.7s), calc(.12s + var(--j) * .08s), calc(2.4s + var(--j) * .16s); }
+@keyframes scWave { 0%, 9%, 100% { translate: 0 0; } 4% { translate: 0 -2.6%; } }
+.sc-k-calendar .sc-p:not(.hop) { animation: scWalk 1.5s ease-in-out infinite, scPop .55s var(--spring) backwards; animation-delay: calc(var(--i) * -.37s), calc(.12s + var(--j) * .08s); }
+@keyframes scWalk { 0%, 100% { transform: rotate(-.8deg); } 50% { transform: translateY(-.45%) rotate(.8deg); } }
+/* бульбашка */
+.sc-say { position: absolute; z-index: 5; width: max-content; max-width: 46%; padding: 10px 14px; border-radius: 18px; background: #fff; color: #121213; font-size: 14px; font-weight: 500; line-height: 1.2; letter-spacing: -.01em; box-shadow: 0 10px 24px -10px rgba(40, 24, 14, .5); animation: sayIn .38s var(--spring); transition: opacity .3s, transform .3s; }
+.sc-say.r { transform-origin: 0 70%; border-bottom-left-radius: 5px; } .sc-say.l { transform-origin: 100% 70%; border-bottom-right-radius: 5px; } .sc-say.bye { opacity: 0; transform: scale(.92); }
+@keyframes sayIn { from { opacity: 0; transform: scale(.5); } }
+.sc-gap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+/* повітря */
+.sc-air { position: absolute; z-index: 3; left: 0; right: 0; top: 0; height: 60%; overflow: hidden; -webkit-mask: linear-gradient(transparent 18%, #000 42%, #000 82%, transparent); mask: linear-gradient(transparent 18%, #000 42%, #000 82%, transparent); }
+.sc-air i { position: absolute; top: 0; width: var(--s); height: var(--s); border-radius: 50%; animation: fall linear infinite; height: 100%; background: none; }
+.sc-air i::before { content: ''; display: block; width: var(--s); height: var(--s); border-radius: 50%; background: #fff; box-shadow: 0 0 3px rgba(120, 90, 70, .28); }
+.sc-air .petal::before { background: #ffb9a0; border-radius: 80% 10% 80% 10%; } .sc-air .leaf::before { background: #d98a4a; border-radius: 80% 10% 80% 10%; } html.dark .sc-air i::before { opacity: .8; box-shadow: none; }
+.sc-air .fly { animation-name: flyby; } .sc-air .fly::before { background: #ffc27a; box-shadow: 0 0 10px 2px rgba(255, 180, 90, .7); margin-top: 60%; }
+@keyframes fall { from { transform: translate3d(0, -4%, 0); } 50% { transform: translate3d(var(--x), 48%, 0); } to { transform: translate3d(0, 100%, 0); } }
+@keyframes flyby { 0%, 100% { transform: translate3d(0, 60%, 0); opacity: 0; } 30% { opacity: 1; } 50% { transform: translate3d(calc(var(--x) * 2), 48%, 0); opacity: .3; } 75% { opacity: 1; } }
+.mus { position: absolute; z-index: 4; color: var(--accent); opacity: 0; animation: noteUp 4.5s ease-out infinite; } 
+@keyframes noteUp { 0% { opacity: 0; transform: translate(0, 0) scale(.6); } 15% { opacity: 1; } 70% { opacity: .9; } 100% { opacity: 0; transform: translate(26px, -84px) rotate(16deg) scale(1.05); } }
+.steam { position: absolute; z-index: 4; width: 12px; height: 26px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .95), transparent); opacity: 0; animation: steam 3.6s ease-out infinite; }
+@keyframes steam { 0% { opacity: 0; transform: translateY(6px) scale(.5); } 35% { opacity: .9; } 100% { opacity: 0; transform: translate(5px, -30px) scale(1.7); } }
+/* вечір: світло ліхтариків дихає */
+html.dark .sc-bg::after { content: ''; position: absolute; left: 0; right: 0; top: 24%; height: 24%; background: radial-gradient(60% 60% at 50% 40%, rgba(255, 176, 96, .26), transparent); animation: glow 5s ease-in-out infinite; }
+@keyframes glow { 50% { opacity: .35; } }
+/* блиск по помаранчевому квитку */
+.mw:not(.mw-full) .mw-a { overflow: hidden; } .mw:not(.mw-full) .mw-a::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 42%, rgba(255, 255, 255, .34) 50%, transparent 58%); transform: translateX(-100%); animation: sheen 11s 2s ease-in-out infinite; pointer-events: none; }
+@keyframes sheen { 0%, 84% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+
+/* ═══════════════ ПОДЯКА ═══════════════ */
+.joy { position: fixed; inset: 0; z-index: 60; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; background: var(--bg); animation: screenIn .3s ease; padding: calc(28px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom)); }
+.joy > * { width: 100%; max-width: 400px; margin: 0 auto; position: relative; z-index: 2; }
+.joy .joy-sc { position: absolute; z-index: 1; left: 50%; bottom: 0; width: max(100vw, 62vh); max-width: 780px; aspect-ratio: 780 / 1300; transform: translateX(-50%); margin: 0; }
+.joy::before { content: ''; position: absolute; inset: 0; background: #ececec; } html.dark .joy::before { background: #000; }
+.joy .sc::before { display: none; } .joy .sc::after { top: 74%; }
+.joy .sc-p { animation: scPop .55s var(--spring) backwards, scJoy 1.15s ease-in-out infinite; animation-delay: calc(.1s + var(--j) * .07s), calc(.6s + var(--i) * .17s); }
+@keyframes scJoy { 0%, 62%, 100% { translate: 0 0; transform: scale(1); } 10% { transform: scale(1.03, .96); } 32% { translate: 0 -2.8%; transform: scale(.98, 1.02); } 54% { transform: scale(1.02, .98); } }
+.joy-t { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; } .joy-t h1 { font-size: 40px !important; animation: rise .5s .08s var(--ease) backwards; } .joy-w { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px 10px 12px; border-radius: 22px; background: var(--pill); color: var(--pill-on); font-weight: 500; animation: rise .5s .2s var(--ease) backwards; }
+.joy-b { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; animation: rise .5s .32s var(--ease) backwards; } .joy-b .btn { white-space: nowrap; }
+
+/* ═══════════════ ПОРЯДОК ═══════════════ */
+.ii { display: inline-block; vertical-align: -3px; flex: none; }
+/* споріднені екрани */
+.sibs button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; white-space: nowrap; } .sib-n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 12px; line-height: 20px; }
+/* згорнуті частини форм */
+.fold { border-radius: 20px; background: var(--in); } .fold > summary { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 16px; cursor: pointer; list-style: none; } .fold > summary::-webkit-details-marker { display: none; }
+.fold > summary .grow { min-width: 0; } .fold > summary b { display: block; font-weight: 600; } .fold > summary .small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fold > summary svg { flex: none; color: var(--muted); transition: transform .3s var(--ease); } .fold[open] > summary svg { transform: rotate(180deg); } .fold[open] > summary .small { display: none; }
+.fold > .col { padding: 2px 12px 14px; gap: 12px; } .fold[open] > .col { animation: rowIn .32s var(--ease); } .card .fold .in, .card .fold .pill:not(.on), .card .fold .chip:not(.on), .fold .cl-row, .fold .prog-it { background: var(--card); } .has-scene .card .fold .in, .has-scene .card .fold .pill:not(.on), .has-scene .card .fold .chip:not(.on), .has-scene .fold .cl-row, .has-scene .fold .prog-it { background: var(--gl2); } .has-scene .fold .cl-row .in, .has-scene .fold .prog-it .in { background: var(--gli); }
+/* порожні екрани: говорить людина зі сцени */
+.saybox { position: relative; align-self: flex-start; max-width: 300px; margin-bottom: 6px; padding: 20px; border-radius: 28px; border-bottom-left-radius: 8px; background: var(--card); display: flex; flex-direction: column; align-items: flex-start; gap: 16px; box-shadow: 0 18px 34px -18px rgba(74, 46, 28, .45); } .main.enter > .saybox { animation: sayIn .45s .5s var(--spring) backwards; transform-origin: 20% 100%; }
+.saytx { font-size: 20px; line-height: 1.25; letter-spacing: -.02em; text-wrap: balance; } .saybox + .sc-gap { height: 190px; }
+/* галочки в стилі апки */
+:where(.main, .sheet, .modal) input[type=checkbox], :where(.main, .sheet, .modal) input[type=radio] { appearance: none; -webkit-appearance: none; flex: none; width: 26px; height: 26px; margin: 0; border-radius: 9px; border: 2px solid var(--bar); background: transparent center / 16px no-repeat; transition: background-color .18s, border-color .18s, transform .25s var(--spring); cursor: pointer; }
+:where(.main, .sheet, .modal) input[type=radio] { border-radius: 50%; } :where(.main, .sheet, .modal) input[type=checkbox]:checked { border-color: var(--accent); background-color: var(--accent); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23121213' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17l-5-5'/%3E%3C/svg%3E"); } :where(.main, .sheet, .modal) input[type=radio]:checked { border: 8px solid var(--accent); } :where(.main, .sheet, .modal) input[type=checkbox]:active { transform: scale(.85); }
+.check input { width: 26px; height: 26px; } .toggle-row input[type=checkbox] { border: 0; background-image: none !important; }
+/* залишки старих кольорів */
+.btn.teal { background: var(--accent); color: var(--on-accent); } .tag.ok, .tag.st-done, .status.ok { background: var(--text); color: var(--bg); } .tag.self, .tag.st-doing, .tag.st-idea, .tag.lvl-nat, .tag.lvl-region, .tag.lvl-area, .tag.lvl-team { background: var(--in); color: var(--text); } .tag.warn { background: var(--accent); color: var(--on-accent); }
+.ms-w i, .ms-leg i { background: var(--in); } .ms-w i.c, .ms-leg i.c { background: var(--accent); } .ms-w i.m, .ms-leg i.m { background: var(--text); } .ms-w i.k, .ms-leg i.k { background: var(--bar); } .ms-fire { color: var(--accent); display: flex; }
+.rsvp3 button.on.yes { background: var(--text); border-color: var(--text); color: var(--bg); }
+.pf-n { font-size: 24px; font-weight: 500; letter-spacing: -.03em; line-height: 1.1; } .ach-p { font-size: 17px; font-weight: 500; letter-spacing: -.04em; } .ach-p small { font-size: 10px; font-weight: 400; } .ach-c:not(.got) .ach-ic { color: var(--muted); text-shadow: none; }
+.prog-k, .idea-ic { display: flex; align-items: center; justify-content: center; } .prog-k { border: 0; background: var(--in); color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .sc-say { animation: none !important; } }
+/* короткий екран: люди стоять під картками */
+#scene.low .sc::before { background: linear-gradient(#ececec 30%, rgba(236, 236, 236, 0) 92%); } html.dark #scene.low .sc::before { background: linear-gradient(#000 30%, transparent 92%); }
+.li .grow > b { display: block; } .li .grow > b + br { display: none; }
+.card.rows .kv .in { min-height: 48px; }
+.ach-ring .ach-ic, .ach-c.got .ach-ic { background: #f4f4f6 !important; } html.dark .ach-ring .ach-ic, html.dark .ach-c.got .ach-ic { background: #232327 !important; }
+.card.rows .kv { align-items: center; }
+.prog-k { width: 48px; min-height: 48px; border-radius: 16px; } .cl-row .icon-btn.sm, .prog-it .icon-btn.sm { width: 40px; height: 48px; font-size: 22px; background: none; box-shadow: none; } .prog-it { gap: 6px; } .prog-it .in { padding-left: 12px; padding-right: 12px; }
+@media (max-height: 720px) { .joy .joy-sc { bottom: -11vh; } }
