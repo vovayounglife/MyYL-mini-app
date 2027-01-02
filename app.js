@@ -810,7 +810,7 @@
   }
   function plusSheet() {
     const L = plusItems(), big = L.filter((x) => x.big), small = L.filter((x) => !x.big);
-    return `<div class="sheet-wrap" role="dialog" aria-modal="true" aria-labelledby="plusT"><div class="sheet-bg" data-a="plusClose"></div><div class="sheet plus-sheet"><div class="row between"><h2 id="plusT">${big.length ? 'Внести звіт' : 'Додати'}</h2><button type="button" class="icon-btn" data-a="plusClose" aria-label="Закрити">${icon('close', 20)}</button></div>
+    return `<div class="sheet-wrap" role="dialog" aria-modal="true" aria-labelledby="plusT"><div class="sheet-bg" data-a="plusClose"></div><div class="sheet plus-sheet"><div class="sheet-grip"></div><div class="row between"><h2 id="plusT">${big.length ? 'Внести звіт' : 'Додати'}</h2><button type="button" class="icon-btn" data-a="plusClose" aria-label="Закрити">${icon('close', 20)}</button></div>
       ${big.length ? `<div class="plus-big">${big.map((x) => `<button type="button" class="t-${x.k}" data-a="plusGo" data-k="${x.k}">${icon(x.icon, 26)}<span class="grow"><b>${esc(x.label)}</b><span class="small muted">${x.done ? 'цього тижня вже внесено' : esc(x.sub)}</span></span><span class="go">${icon(x.done ? 'check' : 'go', 20)}</span></button>`).join('')}</div><h2 class="plus-h">Додати</h2>` : ''}
       <div class="plus-small">${small.map((x) => `<button type="button" data-a="plusGo" data-k="${x.k}"><span class="rnd">${icon(x.icon, 22)}</span><span>${esc(x.label)}</span></button>`).join('')}</div></div></div>`;
   }
@@ -3344,11 +3344,13 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
   A.reload = () => { $app.innerHTML = loading(); S.me = null; loadMe(); };
   A.back = back;
   A.plusOpen = () => { S.plus = true; haptic('light'); render(); };
-  A.plusClose = () => {
+  // вікно знизу йде тим шляхом, яким зайшло; після змаху пальцем (d.now) воно вже внизу, тож закриваємо одразу
+  const sheetOut = (d, done) => {
     const w = document.querySelector('.sheet-wrap');
-    if (!w || CALM.matches) { S.plus = false; return render(); }
-    w.classList.add('out'); setTimeout(() => { S.plus = false; render(); }, 190);
+    if (!w || CALM.matches || (d && d.now)) return done();
+    w.classList.add('out'); setTimeout(done, 190);
   };
+  A.plusClose = (d) => sheetOut(d, () => { S.plus = false; render(); });
   A.plusGo = async (d) => {
     S.plus = false;
     if (d.k === 'known') return A.addKnownGo({ m: 'one' });
@@ -3961,7 +3963,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     S.stats.cat = d.c; S.stats.chartV = ''; S.stats.sel = ''; S.stats.histHi = ''; loadStats(); window.scrollTo(0, 0);
   };
   A.stSheet = (d) => { S.stSheet = { v: d.v, open: {}, cmp: d.v === 'scope' && S.pick.stats && S.pick.stats.keys.length > 1, sel: S.pick.stats && S.pick.stats.keys.length > 1 ? S.pick.stats.keys.slice() : [] }; render(); };
-  A.stSheetClose = () => { S.stSheet = null; render(); };
+  A.stSheetClose = (d) => sheetOut(d, () => { S.stSheet = null; render(); });
   A.stSheetOpen = (d) => { const o = S.stSheet.open; o[d.k] = !o[d.k]; const y = (document.querySelector('.sheet') || {}).scrollTop; render(); const sh = document.querySelector('.sheet'); if (sh && y) sh.scrollTop = y; };
   A.stSheetFind = (d, el) => {
     const q = el.value.trim().toLowerCase(), open = (S.stSheet && S.stSheet.open) || {};
@@ -5793,6 +5795,47 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       await pullRefresh();
       await new Promise((r) => setTimeout(r, Math.max(0, 500 - (Date.now() - t0))));
       el().classList.remove('spin'); set(0, true); dy = 0; busy = false;
+    };
+    document.addEventListener('touchend', end, { passive: true });
+    document.addEventListener('touchcancel', end, { passive: true });
+  })();
+  // ───────────── ВІКНО ЗНИЗУ ТЯГНЕТЬСЯ ПАЛЬЦЕМ ─────────────
+  // Вікно йде за пальцем 1:1. Відпустив: рішення за тим, куди змах долетів би (швидкість за останні 90 мс), а не за пройденим шляхом,
+  // і вниз вікно їде з тією швидкістю, що мав палець. Закриває дія тла цього вікна (data-a у .sheet-bg)
+  (function sheetDrag() {
+    let g = null;
+    const put = (d) => { g.sh.style.transform = `translateY(${d}px)`; if (g.bg) g.bg.style.opacity = String(1 - Math.min(1, d / g.h) * .8); };
+    const free = (q) => { q.sh.style.transition = q.sh.style.transform = ''; if (q.bg) q.bg.style.transition = q.bg.style.opacity = ''; };
+    document.addEventListener('touchstart', (e) => {
+      g = null;
+      const sh = e.target.closest && e.target.closest('.sheet-wrap:not(.out) > .sheet');
+      if (!sh || e.touches.length !== 1 || sh.scrollTop > 0 || e.target.closest('input, textarea, select, [data-drag], .hscroll, .seg-scroll, .chips, .tabs-scroll')) return;
+      g = { sh: sh, bg: sh.parentNode.querySelector('.sheet-bg'), x: e.touches[0].clientX, y: e.touches[0].clientY, h: sh.offsetHeight || 1, d: 0, on: false, P: [] };
+    }, { passive: true });
+    document.addEventListener('touchmove', (e) => {
+      if (!g) return;
+      const t = e.touches[0], dy = t.clientY - g.y, dx = t.clientX - g.x;
+      if (!g.on) {
+        if (dy < 0 || (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 8)) { g = null; return; }
+        if (dy < 8) return;
+        g.on = true; g.sh.style.animation = 'none'; g.sh.style.transition = 'none'; if (g.bg) { g.bg.style.animation = 'none'; g.bg.style.transition = 'none'; }
+      }
+      if (e.cancelable) e.preventDefault();
+      g.d = Math.max(0, dy - 8); g.P.push([e.timeStamp, g.d]);
+      while (g.P.length > 2 && e.timeStamp - g.P[0][0] > 90) g.P.shift();
+      put(g.d);
+    }, { passive: false });
+    const end = (e) => {
+      const q = g; g = null;
+      if (!q || !q.on) return;
+      const a = q.P[0], dt = e.timeStamp - a[0], v = e.type === 'touchend' && dt > 8 ? (q.d - a[1]) / dt * 1000 : 0; // px/с униз
+      const shut = e.type === 'touchend' && v > -60 && q.d + v * .499 > Math.min(q.h * .4, 180);
+      const ms = CALM.matches ? 0 : shut ? Math.round(Math.max(160, Math.min(380, 3 * (q.h - q.d) / Math.max(v, 1) * 1000))) : 320;
+      q.sh.style.transition = `transform ${ms}ms cubic-bezier(.2, .6, .4, 1)`; if (q.bg) q.bg.style.transition = `opacity ${ms}ms`;
+      q.sh.style.transform = shut ? 'translateY(100%)' : 'none'; if (q.bg) q.bg.style.opacity = shut ? '0' : '';
+      if (!shut) { setTimeout(() => { if (q.sh.isConnected) free(q); }, ms + 30); return; }
+      haptic('light');
+      setTimeout(() => { const fn = q.bg && A[q.bg.dataset.a]; if (fn && q.sh.isConnected) fn({ now: 1 }); else if (q.sh.isConnected) free(q); }, ms);
     };
     document.addEventListener('touchend', end, { passive: true });
     document.addEventListener('touchcancel', end, { passive: true });
