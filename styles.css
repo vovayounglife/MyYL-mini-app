@@ -1229,7 +1229,7 @@ nav.tabs .nav-plus svg { transition: transform .35s var(--spring); } nav.tabs .n
 .sc { position: absolute; inset: 0; animation: scIn .5s ease; } .sc.bye { opacity: 0; transition: opacity .4s; } @keyframes scIn { from { opacity: 0; } }
 .sc-bg { position: absolute; inset: 0; background: var(--l) 0 0 / 100% 100% no-repeat; }
 .sc::after { content: ''; position: absolute; left: 0; right: 0; top: 62%; bottom: -1px; background: linear-gradient(transparent, var(--bg)); }
-.sc::before { content: ''; position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: var(--t); background: linear-gradient(#ececec 30%, rgba(236, 236, 236, .72) 78%, rgba(236, 236, 236, 0)); } html.dark .sc::before { background: linear-gradient(#000 30%, rgba(0, 0, 0, .66) 78%, transparent); }
+.sc::before { content: ''; position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: calc(var(--t) + 3%); background: linear-gradient(#ececec 50%, rgba(236, 236, 236, .9) 88%, rgba(236, 236, 236, 0)); } html.dark .sc::before { background: linear-gradient(#000 50%, rgba(0, 0, 0, .84) 88%, transparent); }
 .sc-h0, .sc-h1, .sc-h2, .sc-b { z-index: 2; }
 .sc-p { position: absolute; inset: 0; } .sc-p i { position: absolute; background-image: var(--lp); background-repeat: no-repeat; }
 html.dark .sc-bg { background-image: var(--d); } html.dark .sc-p i { background-image: var(--dp); }
@@ -1334,3 +1334,11 @@ html.dark .sc-bg::after { content: ''; position: absolute; left: 0; right: 0; to
 .card.rows .kv { align-items: center; }
 .prog-k { width: 48px; min-height: 48px; border-radius: 16px; } .cl-row .icon-btn.sm, .prog-it .icon-btn.sm { width: 40px; height: 48px; font-size: 22px; background: none; box-shadow: none; } .prog-it { gap: 6px; } .prog-it .in { padding-left: 12px; padding-right: 12px; }
 @media (max-height: 720px) { .joy .joy-sc { bottom: -11vh; } }
+/* текст поверх сцени: щойно гортаєш, сцена тихне й розмивається */
+.sc { transition: opacity .35s, filter .35s; }
+#scene.away .sc:not(.bye) { opacity: .42; filter: blur(7px); } #scene.away .sc * { animation-play-state: paused; } #scene.away .sc-say, #scene.away .sc-air { display: none; }
+.scr-known .sc-gap, .scr-stats .sc-gap { height: 78px; }
+.st-tiles button { min-height: 148px; } .st-more { margin-top: auto; padding-top: 10px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); } .st-more > span { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .st-more b { color: var(--text); font-weight: 600; font-size: 15px; }
+.st-zero .li { width: 100%; text-align: left; } .st-zero .li svg { flex: none; }
+.sc .sc-air { top: var(--t); height: 34%; -webkit-mask: linear-gradient(transparent, #000 14%, #000 70%, transparent); mask: linear-gradient(transparent, #000 14%, #000 70%, transparent); }
+.st-zero { padding: 4px 16px !important; } .st-zero .li { padding-left: 0; padding-right: 0; }

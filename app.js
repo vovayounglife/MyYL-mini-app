@@ -658,7 +658,7 @@
     node.classList.remove('hop'); void node.offsetWidth; node.classList.add('hop');
     const L = scLines(key); SAID[key] = ((SAID[key] == null ? -1 : SAID[key]) + 1) % L.length;
     sc.querySelectorAll('.sc-say').forEach((x) => x.remove());
-    const right = p[2] <= SC_W / 2, y = ((p[3] - ({ home: 84, stats: 58, known: 96 }[key] || 140)) / SC_H * 100).toFixed(1);
+    const right = p[2] <= SC_W / 2, y = ((p[3] - ({ home: 60, stats: 58, known: 96 }[key] || 140)) / SC_H * 100).toFixed(1);
     sc.insertAdjacentHTML('beforeend', `<div class="sc-say ${right ? 'r' : 'l'}" style="top:${y}%;${right ? 'left:' + ((p[2] + 46) / SC_W * 100).toFixed(1) : 'right:' + (100 - (p[2] - 46) / SC_W * 100).toFixed(1)}%">${esc(text || L[SAID[key]])}</div>`);
     const b = sc.lastElementChild; setTimeout(() => b.classList.add('bye'), 2800); setTimeout(() => b.remove(), 3200);
     if (!quiet) haptic('light');
@@ -711,7 +711,7 @@
   let scTick = 0;
   function scScroll() {
     scTick = 0; const el = document.getElementById('scene'); if (!el) return;
-    const y = window.scrollY; el.classList.toggle('off', y > 520 || document.hidden);
+    const y = window.scrollY; el.classList.toggle('off', y > 520 || document.hidden); el.classList.toggle('away', y > 48 && !el.classList.contains('low'));
     el.style.transform = CALM.matches ? '' : `translate3d(-50%, ${(-Math.min(y, 900) * .3).toFixed(1)}px, 0)`;
   }
   window.addEventListener('scroll', () => { if (!scTick) scTick = requestAnimationFrame(scScroll); }, { passive: true });
@@ -1507,11 +1507,14 @@
         <span class="st-facts" data-late>${rest.map((k) => `<span><b class="num">${esc(k.v)}</b><span>${esc(low(k.l))}</span></span>`).join('')}</span></button>`;
       if (d.cmpLabel) h += `<div class="small muted st-note">Стрілки: порівняння ${esc(d.cmpLabel)}</div>`;
     }
-    const T = L.filter((x) => x !== cl && x.kpis.length);
-    h += `<div class="st-tiles">${T.map((x) => { const k = x.kpis[0], t = x.trend, dd = (d.kpis.filter((q) => q.d != null && q.l === k.l)[0]);
+    // розділ без жодної цифри не займає плитки, а стає рядком унизу; де немає графіка, стоять ще дві цифри
+    const has = (k) => /[1-9]/.test(String(k.v)), A0 = L.filter((x) => x !== cl && x.kpis.length), T = A0.filter((x) => x.kpis.some(has)), Z = A0.filter((x) => T.indexOf(x) < 0);
+    const more = (x) => { const M = x.kpis.slice(1).filter(has).slice(0, 2); return M.length ? `<span class="st-more">${M.map((k) => `<span><span>${esc(low(k.l))}</span><b class="num">${esc(k.v)}</b></span>`).join('')}</span>` : ''; };
+    if (T.length) h += `<div class="st-tiles">${T.map((x) => { const k = x.kpis[0], t = x.trend, dd = (d.kpis.filter((q) => q.d != null && q.l === k.l)[0]);
       return `<button type="button" data-a="statsCat" data-c="${x.key}"><span class="st-tl">${icon((CAT_IC[x.key] || ['stats'])[0], 20)}<span>${esc(x.label)}</span></span>
         <span class="st-tv"><b class="num">${esc(k.v)}</b>${t && t.delta ? deltaHtml({ d: t.delta, l: '' }) : dd ? deltaHtml(dd) : ''}</span><span class="small muted">${esc(low(k.l))}</span>
-        ${x.key !== 'people' && x.bars.length > 1 && x.bars.some((v) => v) ? barsHtml(x.bars, 26, 'ov-bars') : ''}</button>`; }).join('')}</div>`;
+        ${x.key !== 'people' && x.bars.length > 1 && x.bars.some((v) => v) ? barsHtml(x.bars, 26, 'ov-bars') : more(x)}</button>`; }).join('')}</div>`;
+    if (Z.length) h += `<div class="card rows st-zero">${Z.map((x) => `<button type="button" class="li" data-a="statsCat" data-c="${x.key}">${icon((CAT_IC[x.key] || ['stats'])[0], 20)}<span class="grow b">${esc(x.label)}</span><span class="small muted">поки нічого</span>${icon('chev', 18)}</button>`).join('')}</div>`;
     return h;
   }
   // назва одиниці в «хлібних крихтах»
