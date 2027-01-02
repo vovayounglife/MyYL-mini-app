@@ -1342,3 +1342,12 @@ html.dark .sc-bg::after { content: ''; position: absolute; left: 0; right: 0; to
 .st-zero .li { width: 100%; text-align: left; } .st-zero .li svg { flex: none; }
 .sc .sc-air { top: var(--t); height: 34%; -webkit-mask: linear-gradient(transparent, #000 14%, #000 70%, transparent); mask: linear-gradient(transparent, #000 14%, #000 70%, transparent); }
 .st-zero { padding: 4px 16px !important; } .st-zero .li { padding-left: 0; padding-right: 0; }
+
+/* ───────────── ЩІЛЬНЕ СКЛО ───────────── */
+/* «Збільшити контраст» (iPhone, Android) або «Зменшити прозорість» (Android): картки поверх сцени стають суцільними з обвідкою, сцена лишається */
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  html.has-scene { --gl: #fff; --gl2: #fff; --glk: #131314; --glo: #ff7c45; --glb: none; --muted: #46464d; --glsh: inset 0 0 0 1px rgba(18, 18, 19, .3), 0 14px 30px -14px rgba(74, 46, 28, .34); --glsk: inset 0 0 0 1px rgba(255, 255, 255, .3), 0 14px 30px -14px rgba(40, 24, 14, .5); }
+  html.dark.has-scene { --gl: #1c1c1e; --gl2: #262629; --glk: #18171a; --glo: #ff7c45; --muted: #cfcfd5; --glsh: inset 0 0 0 1px rgba(255, 255, 255, .34), 0 16px 34px -14px #000; --glsk: var(--glsh); }
+  .has-scene .mw .mw-a, .has-scene .mw.cut .mw-a { background: var(--glo); }
+  nav.tabs, nav.tabs .in-nav, .toast, .modal, .modal-bg, .icon-btn, .wsent-b, .st-bar { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
