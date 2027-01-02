@@ -413,6 +413,14 @@ let pl = await auth('poll', { nonce: st0.nonce });
 ok(pl.ok && pl.pending, 'вхід: поки чекаємо');
 sent.length = 0;
 await req('/tg', { message: { chat: { id: 4, type: 'private' }, from: CAP, text: '/start login_' + st0.nonce } }, { 'X-Telegram-Bot-Api-Secret-Token': sw.secret_token });
+const HK = { 'X-Telegram-Bot-Api-Secret-Token': sw.secret_token };
+const press = (from, data) => req('/tg', { callback_query: { id: 'q1', from, data, message: { message_id: 7, chat: { id: from.id, type: 'private' } } } }, HK);
+const askM = sent.find((x) => /Це ти зараз входиш/.test(x.text || ''));
+const nums = askM.reply_markup.inline_keyboard[0].map((b) => Number(b.text));
+ok(nums.length === 3 && new Set(nums).size === 3 && nums.includes(st0.code) && sw.allowed_updates.includes('callback_query'), 'вхід: бот перепитує й дає три числа');
+pl = await auth('poll', { nonce: st0.nonce });
+ok(pl.pending && !pl.session, 'вхід: самого «Старт» замало');
+await press(CAP, 'lg:' + st0.nonce + ':' + st0.code);
 ok(sent.some((x) => /Вхід у MyYL підтверджено/.test(x.text || '')), 'вхід: бот підтвердив');
 pl = await auth('poll', { nonce: st0.nonce });
 ok(pl.ok && pl.session && pl.user.id === 4, 'вхід: отримано сесію');
@@ -425,6 +433,13 @@ ok(!rs.ok && rs.error === 'auth', 'вхід: підроблена сесія в�
 sent.length = 0;
 await req('/tg', { message: { chat: { id: 5, type: 'private' }, from: LEAD, text: '/start login_' + st0.nonce } }, { 'X-Telegram-Bot-Api-Secret-Token': sw.secret_token });
 ok(sent.some((x) => /застаріло/.test(x.text || '')), 'вхід: використане посилання не спрацює вдруге');
+for (const [what, pick] of [['чуже число', (c) => (c === 10 ? 11 : 10)], ['«Це не я»', () => 'no']]) {
+  const q = await auth('start');
+  await press(CAP, 'lg:' + q.nonce + ':' + pick(q.code));
+  await press(CAP, 'lg:' + q.nonce + ':' + q.code);
+  const p = await auth('poll', { nonce: q.nonce });
+  ok(!p.ok && !p.session, 'вхід: ' + what + ' скасовує посилання остаточно');
+}
 
 
 // знані: права й «Без команди»
@@ -844,9 +859,36 @@ ok(r.ok && r.data.length >= 1 && r.data[0].name === 'Олег Тестовий' 
 sent.length = 0;
 r = await api(OLEG, 'register', { name: 'Олег Тестовийй', teamId: capTeam.id, areaId: 'a1', claim: r.data[0].id, roles: [] });
 me = await api(OLEG, 'me');
-ok(r.ok && me.data.status === 'active' && me.data.roles.some((x) => x.key === 'HELPER' && x.status === 'активна') && sent.some((m) => m.chat_id === '4' && /обрав\(ла\) себе/.test(m.text)), 'реєстрація: обрав себе — роль одразу, капітан отримав повідомлення');
+ok(r.ok && r.data.status === 'pending' && me.data.status === 'pending' && sent.some((m) => m.chat_id === '4' && /у складі записано: Олег Тестовий/.test(m.text)), 'реєстрація: обрав себе — лише заявка, капітан отримав повідомлення');
+ok(!(await api(OLEG, 'teamMembers', { teamId: capTeam.id })).ok, 'реєстрація: до підтвердження склад закритий');
+ok((await api(OLEG, 'claimFind', { teamId: capTeam.id, name: 'Марія' })).data.length === 0, 'реєстрація: за самим імʼям склад не показується');
+const olReq = (await api(CAP, 'requests')).data.find((p) => p.tgId === '240');
+ok(olReq && olReq.roles.length === 1 && olReq.roles[0].claimName === 'Олег Тестовий', 'заявка: видно, кого обрано в складі');
+await api(CAP, 'decide', { roleIds: [olReq.roles[0].id], approve: true });
+me = await api(OLEG, 'me');
+ok(me.data.status === 'active' && me.data.roles.some((x) => x.key === 'HELPER' && x.status === 'активна'), 'реєстрація: після підтвердження роль діє');
 r = await api(CAP, 'teamMembers', { teamId: capTeam.id });
 ok(!r.data.some((p) => p.name === 'Олег Тестовий' && !p.registered) && r.data.some((p) => p.tgId === '240' && p.registered), 'склад: запис без MyYL став зареєстрованим');
+{
+  // повний збіг імені без «це я»: теж лише заявка; відхилена автоматично не повертається, запис у складі лишається
+  const MAR = { id: 241, first_name: 'М' }, DAN = { id: 242, first_name: 'Д' }, YUR = { id: 243, first_name: 'Ю', username: 'yur_test' };
+  await api(MAR, 'register', { name: 'Марія Нова', teamId: capTeam.id, areaId: 'a1', roles: ['VOLUNTEER'] });
+  let rq = (await api(CAP, 'requests')).data.find((p) => p.tgId === '241');
+  ok((await api(MAR, 'me')).data.status === 'pending' && rq.roles.length === 2, 'збіг імені: роль не вмикається сама');
+  await api(CAP, 'decide', { roleIds: rq.roles.map((x) => x.id), approve: false });
+  await api(MAR, 'register', { name: 'Марія Нова', teamId: capTeam.id, areaId: 'a1', roles: ['VOLUNTEER'] });
+  rq = (await api(CAP, 'requests')).data.find((p) => p.tgId === '241');
+  ok(rq.roles.length === 1 && (await api(CAP, 'teamMembers', { teamId: capTeam.id })).data.some((p) => p.name === 'Марія Нова' && !p.registered), 'збіг імені: відхилене не повторюється, запис у складі лишився');
+  // непідтверджений однофамілець не отримує роль, коли капітан додає людину
+  await api(DAN, 'register', { name: 'Данило Чеканний', teamId: 'tX', areaId: 'a1', newTeamName: '', roles: ['VOLUNTEER'] }).catch(() => {});
+  await api(DAN, 'register', { name: 'Данило Чеканний', areaId: 'a1', newTeamName: 'Чужа Нова', roles: ['VOLUNTEER'] });
+  r = await api(CAP, 'memberAdd', { teamId: capTeam.id, names: 'Данило Чеканний', role: 'LEADER' });
+  ok(r.data.added === 1 && (await api(DAN, 'me')).data.status === 'pending', 'склад: непідтверджена людина з тим самим імʼям роль не отримує');
+  // юзернейм підтверджує Telegram: роль одразу
+  await admin('import', { people: [{ tg_id: 'm:yur', username: 'Yur_Test', name: 'Юрій Юзер' }], roles: [{ id: 'rYur', tg_id: 'm:yur', name: 'Юрій Юзер', role_key: 'HELPER', level: 'team', unit_id: capTeam.id, status: 'активна' }] });
+  r = await api(YUR, 'register', { name: 'Юрій Юзер', teamId: capTeam.id, areaId: 'a1', claim: 'm:yur', roles: [] });
+  ok(r.ok && r.data.status === 'active', 'склад: той самий юзернейм Telegram — роль одразу');
+}
 
 
 // ── звірка балансу каси ──
@@ -926,7 +968,10 @@ await api(CAP, 'memberAdd', { teamId: capTeam.id, names: 'Вадим Гаран�
 const VG = { id: 270, first_name: 'Вадим' };
 r = await api(VG, 'register', { name: 'Гарань Вадим', roles: ['LEADER'], teamId: capTeam.id, areaId: 'a1' });
 me = await api(VG, 'me');
-ok(r.ok && r.data.status === 'active' && me.data.status === 'active' && me.data.roles.filter((x) => x.key === 'LEADER').length === 1, 'обʼєднання: зареєструвався без вибору — роль зі складу активна, дубля немає');
+ok(r.ok && r.data.status === 'pending' && me.data.status === 'pending', 'обʼєднання: зареєструвався без вибору — чекає підтвердження');
+await api(CAP, 'decide', { roleIds: me.data.roles.map((x) => x.id), approve: true });
+me = await api(VG, 'me');
+ok(me.data.status === 'active' && me.data.roles.filter((x) => x.key === 'LEADER').length === 1, 'обʼєднання: після підтвердження роль одна, дубля немає');
 r = await api(CAP, 'teamMembers', { teamId: capTeam.id });
 ok(r.data.filter((p) => /Гарань/.test(p.name)).length === 1 && r.data.find((p) => /Гарань/.test(p.name)).registered, 'обʼєднання: у складі один, з позначкою YL');
 
