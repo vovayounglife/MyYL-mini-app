@@ -623,7 +623,7 @@ function roleFromRow(r) {
   const def = roleDef_(r.role_key);
   if (!def) return null;
   const title = def.titled ? String(r.title || '').trim() : '';
-  return { id: r.id, tgId: r.tg_id, name: r.name || '', key: def.key, title: title, label: title ? title + ' (' + def.label.toLowerCase() + ')' : def.label, rank: def.rank, level: def.level, unitId: r.unit_id || '', status: r.status, requested: r.requested || '', decided: r.decided || '' };
+  return { id: r.id, tgId: r.tg_id, name: r.name || '', key: def.key, title: title, label: title ? title + ' (' + def.label.toLowerCase() + ')' : def.label, rank: def.rank, level: def.level, unitId: r.unit_id || '', status: r.status, requested: r.requested || '', decided: r.decided || '', claim: r.claim || '' };
 }
 function logFromRow(r) {
   return { id: r.id, pid: r.pid || '', date: r.date, week: r.week, type: r.type, mode: r.mode, teamId: r.team_id, areaId: r.area_id, regionId: r.region_id, count: r.count || 0, newT: r.new_t || 0, leaders: r.leaders || 0, parents: r.parents || 0, note: r.note || '', created: r.created || '', hours: r.hours || 0, inc: 0, spent: 0, authorId: r.author_id || '', author: r.author || '', attendees: r.attendees || '' };
@@ -712,9 +712,9 @@ function unitName_(level, id) {
 
 // Записи (у памʼять — одразу, у базу — при flush)
 function insertRole_(row) {
-  S.run('INSERT INTO roles (id, tg_id, name, role_key, level, unit_id, status, decided_by, requested, decided, title) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-    [row.id, row.tgId, row.name, row.key, row.level, row.unitId, row.status, row.decidedBy || '', row.requested || nowIso(), row.decided || '', row.title || ''], true);
-  S.b.roles.push(roleFromRow({ id: row.id, tg_id: row.tgId, name: row.name, role_key: row.key, unit_id: row.unitId, status: row.status, requested: row.requested || nowIso(), title: row.title || '' }));
+  S.run('INSERT INTO roles (id, tg_id, name, role_key, level, unit_id, status, decided_by, requested, decided, title, claim) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    [row.id, row.tgId, row.name, row.key, row.level, row.unitId, row.status, row.decidedBy || '', row.requested || nowIso(), row.decided || '', row.title || '', row.claim || ''], true);
+  S.b.roles.push(roleFromRow({ id: row.id, tg_id: row.tgId, name: row.name, role_key: row.key, unit_id: row.unitId, status: row.status, requested: row.requested || nowIso(), title: row.title || '', claim: row.claim || '' }));
   if (row.status === ST.ACTIVE && row.level === 'team') dataFollow_(row.tgId, '');
 }
 // ── архів видалень: усе, що прибирають у застосунку, лишається копією в таблиці trash ──
@@ -731,6 +731,7 @@ function trash_(c, cat, title, data, extra) {
 function setRoleStatus_(r, status, by) {
   S.run('UPDATE roles SET status = ?, decided_by = ?, decided = ? WHERE id = ?', [status, by || '', nowIso(), r.id], true);
   r.status = status;
+  if (status === ST.ACTIVE && r.claim) finishClaim_(r);
   if (r.level === 'team' && (status === ST.ACTIVE || status === ST.REMOVED)) dataFollow_(r.tgId, status === ST.REMOVED ? r.unitId : '');
 }
 // Особиста статистика (малі групи, КР, знані) іде за людиною.
@@ -1101,16 +1102,16 @@ API.register = function (c, d) {
   const claim = str_(d.claim);
   if (!claim && (!d.roles || !d.roles.length)) bad_('Обери хоча б одну роль.');
   savePerson_(c, { name: name, phone: d.phone, email: d.email });
-  if (claim) {
-    claimMember_(c, claim, name, str_(d.teamId));
-    if (!d.roles || !d.roles.length) return { status: 'active', approvers: '' };
-  }
-  const res = requestRoles_(c, d);
-  // якщо капітан уже вніс цю людину в склад — роль одразу активна
-  if (linkPlaceholders_(c.id) && loadRoles_().some((r) => r.tgId === c.id && r.status === ST.ACTIVE)) res.status = 'active';
+  if (claim) claimMember_(c, claim, name, str_(d.teamId));
+  const res = d.roles && d.roles.length ? requestRoles_(c, d) : { status: 'pending', approvers: '' };
+  linkPlaceholders_(c.id);
+  const now = ctx_(c.tg);
+  res.status = now.active.length ? 'active' : 'pending';
+  res.approvers = pendingApproversText_(now);
   return res;
 };
-// записи «без MyYL», що збігаються з людиною в боті: повне імʼя — одразу; схоже — якщо вона в тій самій команді чи ерії
+// записи «без MyYL», що збігаються з людиною в боті. Юзернейм підтверджує сам Telegram — ролі переходять одразу.
+// Імʼя людина пише сама, тож збіг імені (повний або схожий у тій самій команді чи ерії) створює лише заявку
 function linkPlaceholders_(onlyId) {
   const st = loadStruct_();
   const roles = loadRoles_();
@@ -1132,8 +1133,7 @@ function linkPlaceholders_(onlyId) {
       return roles.some((t) => t.tgId === id && (t.status === ST.ACTIVE || t.status === ST.PENDING) && mine.some((m) => t.unitId === m.unitId || (areaOf(t) && areaOf(t) === areaOf(m))));
     });
     if (cands.length !== 1) return;
-    mergeMember_(mid, cands[0]);
-    n++;
+    if (askClaim_(mid, cands[0], false).length) n++;
   });
   return n;
 }
@@ -1170,8 +1170,44 @@ function mergeMember_(mid, id) {
   if (got.length && wants_(id, 'requests')) sendApp_(id, '✅ Тебе вже внесли в склад: ' + got.map((r) => esc_(r.label + ' · ' + levelLabel_(r.level, r.unitId).replace(/^Команда /, ''))).join(', ') + '. Роль активна — заходь!', 'Відкрити');
 }
 
+// заявка «це я в складі»: ролі запису «без MyYL» людина отримує лише після підтвердження; у заявці — id ролі цього запису (claim)
+// again: людина сама обрала себе ще раз; автоматичний збіг відхилену заявку не повторює
+function askClaim_(mid, id, again) {
+  const roles = loadRoles_(), p = getPerson_(id) || {}, made = [];
+  roles.filter((r) => r.tgId === mid && r.status === ST.ACTIVE).forEach((ph) => {
+    const same = roles.filter((t) => t.tgId === id && t.key === ph.key && t.unitId === ph.unitId);
+    const act = same.filter((t) => t.status === ST.ACTIVE)[0];
+    if (act) { act.claim = ph.id; finishClaim_(act); return; }
+    const pend = same.filter((t) => t.status === ST.PENDING)[0];
+    if (pend) { if (!pend.claim) { pend.claim = ph.id; S.run('UPDATE roles SET claim = ? WHERE id = ?', [ph.id, pend.id], true); } return; }
+    if (roles.some((t) => t.tgId === id && t.claim === ph.id && (!again || t.status === ST.PENDING))) return;
+    const row = { id: uid_(), tgId: id, name: p.name || '', key: ph.key, level: ph.level, unitId: ph.unitId, status: ST.PENDING, title: ph.title || '', claim: ph.id };
+    insertRole_(row);
+    made.push(row.id);
+  });
+  if (made.length) notifyApprovers_({ id: id, name: p.name || '', tg: { username: p.username || '' } }, made);
+  return made;
+}
+// чиє імʼя зі складу обрано в заявці (поки той запис ще «без MyYL»)
+function claimName_(r) {
+  const ph = r.claim && loadRoles_().filter((x) => x.id === r.claim && x.status === ST.ACTIVE && !isReal_(x.tgId))[0];
+  return ph ? (getPerson_(ph.tgId) || {}).name || ph.name || '' : '';
+}
+// заявку підтверджено: роль запису «без MyYL» знімаємо; коли ролей у нього не лишилось — анкета дописується людині, запис зникає
+function finishClaim_(r) {
+  const ph = loadRoles_().filter((x) => x.id === r.claim)[0];
+  if (!ph || isReal_(ph.tgId) || ph.status !== ST.ACTIVE) return;
+  const mid = ph.tgId;
+  ph.status = ST.REMOVED;
+  S.run('UPDATE roles SET status = ? WHERE id = ?', [ST.REMOVED, ph.id], true);
+  if (loadRoles_().some((x) => x.tgId === mid && (x.status === ST.ACTIVE || x.status === ST.PENDING))) return;
+  fillPerson_(r.tgId, S.b.people[mid] || {}, false);
+  S.run('DELETE FROM people WHERE tg_id = ?', [mid], true);
+  delete S.b.people[mid];
+}
+
 // ── люди в складі без MyYL (їх додає капітан / адмін команди або імпорт) ──
-// tg_id таких людей починається з «m:»; коли людина реєструється, вона обирає себе — і ролі переходять до неї
+// tg_id таких людей починається з «m:»; коли людина реєструється, вона обирає себе — і керівник підтверджує заявку
 const isReal_ = (id) => /^\d+$/.test(String(id || ''));
 function nameToks_(s) {
   return String(s || '').toLowerCase().replace(/[ʼ’'`"]/g, '').replace(/ё/g, 'е').replace(/[^a-zа-яіїєґ\s-]/gi, ' ').split(/[\s-]+/).filter((x) => x.length >= 2);
@@ -1234,13 +1270,14 @@ function addTeams_(c) {
   });
   return out;
 }
-// додати людину в команду: дубль — пропускаємо; зареєстрований з тим самим імʼям — одразу даємо роль йому; інакше — запис без MyYL
+// додати людину в команду: дубль — пропускаємо; підтверджений у MyYL з тим самим імʼям — одразу даємо роль йому; інакше — запис без MyYL
 function addMember_(by, teamId, rawName, key) {
   const name = clip_(String(rawName || '').replace(/\s+/g, ' ').trim()).slice(0, 80);
   if (nameToks_(name).length < 1 || name.length < 2) return 'bad';
   const inTeam = loadRoles_().filter((r) => r.level === 'team' && r.unitId === teamId && (r.status === ST.ACTIVE || r.status === ST.PENDING));
   if (inTeam.some((r) => nameScore_(name, (getPerson_(r.tgId) || {}).name || r.name).same)) return 'dup';
-  const twin = Object.keys(S.b.people).filter((id) => isReal_(id) && nameScore_(name, S.b.people[id].name).exact);
+  // імʼя людина пише сама, тож роль одразу — лише тому, кого вже хтось підтвердив
+  const twin = Object.keys(S.b.people).filter((id) => isReal_(id) && loadRoles_().some((r) => r.tgId === id && r.status === ST.ACTIVE) && nameScore_(name, S.b.people[id].name).exact);
   const def = roleDef_(key);
   const row = { id: uid_(), tgId: '', name: name, key: key, level: 'team', unitId: teamId, status: ST.ACTIVE, decidedBy: by, decided: nowIso(), requested: nowIso() };
   if (twin.length === 1) {
@@ -1264,15 +1301,17 @@ API.memberAdd = function (c, d) {
   names.forEach((n) => { res[addMember_(c.name, teamId, n, key)]++; });
   return res;
 };
+// чи схоже імʼя, щоб обрати цей запис: і імʼя, і прізвище (якщо у складі записано одне слово — воно)
+const claimLike_ = (name, nm) => nameToks_(name).length >= 2 && nameScore_(name, nm).s >= Math.min(2, nameToks_(nm).length || 2);
 // хто з цієї команди схожий на людину, яка реєструється
 API.claimFind = function (c, d) {
   const teamId = str_(d.teamId), name = str_(d.name);
-  if (!teamId || name.length < 2) return [];
+  if (!teamId || nameToks_(name).length < 2) return []; // лише за повним імʼям, щоб склад не можна було перебирати
   const by = {};
   loadRoles_().filter((r) => r.status === ST.ACTIVE && r.level === 'team' && r.unitId === teamId && !isReal_(r.tgId)).forEach((r) => {
     const nm = (getPerson_(r.tgId) || {}).name || r.name;
     const sc = nameScore_(name, nm);
-    if (!sc.s) return;
+    if (!claimLike_(name, nm)) return;
     const p = by[r.tgId] = by[r.tgId] || { id: r.tgId, name: nm, roles: [], score: sc.s + (sc.exact ? 1 : 0) };
     p.roles.push(r.label);
   });
@@ -1284,15 +1323,10 @@ function claimMember_(c, mid, name, teamId) {
   if (!rows.length) bad_('Цього запису вже немає в складі — обери роль звичайним способом.');
   if (teamId && !rows.some((r) => r.unitId === teamId)) bad_('Цей запис з іншої команди.');
   const pname = (getPerson_(mid) || {}).name || rows[0].name;
-  if (!nameScore_(name, pname).s) bad_('Імʼя не схоже — обери роль звичайним способом.');
-  S.run('UPDATE roles SET tg_id = ?, name = ? WHERE tg_id = ?', [c.id, name, mid], true);
-  S.run('DELETE FROM people WHERE tg_id = ?', [mid], true);
-  delete S.b.people[mid];
-  rows.forEach((r) => { r.tgId = c.id; r.name = name; });
-  // повідомити тих, хто відповідає за ці ролі: раптом обрали не себе
-  const text = '🔗 <b>' + esc_(name) + '</b> зареєструвався(-лась) у MyYL і обрав(ла) себе в складі: ' + rows.map((r) => esc_(r.label + ' · ' + levelLabel_(r.level, r.unitId).replace(/^Команда /, ''))).join(', ') +
-    (nameScore_(name, pname).exact ? '' : '\n(у списку було: ' + esc_(pname) + ')') + '\n\nЯкщо це не та людина — зніми роль у «Склад команди».';
-  uniq_([].concat.apply([], rows.map((r) => primaryApprovers_(r)))).filter((id) => id !== c.id).forEach((id) => sendApp_(id, text, 'Склад команди', 'team'));
+  if (!claimLike_(name, pname)) bad_('Імʼя не схоже — обери роль звичайним способом.');
+  const un = String((getPerson_(mid) || {}).username || '').toLowerCase();
+  if (un && un === String(c.tg.username || '').toLowerCase()) return mergeMember_(mid, c.id);
+  askClaim_(mid, c.id, true);
 }
 
 API.requestRoles = function (c, d) {
@@ -1356,6 +1390,7 @@ API.requests = function (c) {
     if (person) { p.username = person.username; p.phone = person.phone; p.name = person.name || p.name; }
     const o = roleOut_(r);
     o.proposed = roleProposed_(r);
+    o.claimName = claimName_(r);
     o.unitPath = r.level === 'team' ? ((loadStruct_().area[(loadStruct_().team[r.unitId] || {}).areaId] || {}).name || '') : '';
     o.primary = primaryApprovers_(r).indexOf(c.id) >= 0;
     if (o.primary) p.primary = true;
@@ -4641,7 +4676,8 @@ function notifyApprovers_(c, roleIds) {
   // нову ерію завжди бачить і власник — він вирішує, чи створювати (нову команду в наявній ерії — як і раніше, її керівник)
   if (prop.some((x) => /ерія/.test(x))) loadRoles_().filter((r) => r.status === ST.ACTIVE && r.key === 'SUPER' && isReal_(r.tgId)).forEach((r) => { who[r.tgId] = true; });
   const text = '🆕 <b>Нова заявка</b>\n' + esc_(c.name) + (c.tg.username ? ' (@' + esc_(c.tg.username) + ')' : '') + '\n' +
-    rows.map((r) => '• ' + esc_(r.label) + ' · ' + esc_(unitName_(r.level, r.unitId))).join('\n') +
+    rows.map((r) => { const cn = claimName_(r); return '• ' + esc_(r.label) + ' · ' + esc_(unitName_(r.level, r.unitId)) + (cn ? '\n   у складі записано: ' + esc_(cn) : ''); }).join('\n') +
+    (rows.some(claimName_) ? '\n\nПеревір, що це справді ця людина: імʼя вона вписала сама.' : '') +
     (prop.length ? '\n\n✨ Пропонує додати: ' + esc_(prop.join(', ')) + '. Якщо підтвердиш — вони зʼявляться в структурі.' : '');
   Object.keys(who).filter((id) => wants_(id, 'requests')).forEach((id) => sendApp_(id, text, 'Розглянути', 'requests'));
 }
@@ -4661,12 +4697,14 @@ function pendingApproversText_(c) {
 
 // ───────────────────────────── TELEGRAM ─────────────────────────────
 
-// ── вхід в окремий застосунок: посилання на бота → бот підтверджує → застосунок отримує токен ──
+// ── вхід в окремий застосунок: посилання на бота → бот перепитує «це ти?» і звіряє число з екрана → застосунок отримує токен ──
 const LOGIN_TTL = 10 * 60 * 1000;
 const SESSION_DAYS = 180;
 const b64u = (str) => btoa(String.fromCharCode(...new TextEncoder().encode(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0)));
 async function sessionKey(env) { return hmac(new TextEncoder().encode('session:' + env.BOT_TOKEN), 'yl-session'); }
+// число, яке видно на екрані входу: у боті людина має обрати саме його
+async function loginCode(env, nonce) { const h = await hmac(await sessionKey(env), 'login-code:' + nonce); return 10 + (((h[0] << 8) | h[1]) % 90); }
 async function makeSession(env, u) {
   const body = b64u(JSON.stringify({ u: u, exp: Date.now() + SESSION_DAYS * 864e5 }));
   return body + '.' + hex(await hmac(await sessionKey(env), body));
@@ -4691,7 +4729,7 @@ async function handleAuth(req, env, url) {
       db.prepare('INSERT INTO auth_login (nonce, created) VALUES (?, ?)').bind(nonce, Date.now()),
     ]);
     const bot = (await db.prepare("SELECT value FROM settings WHERE key = 'BOT_USERNAME'").first('value')) || '';
-    return json({ ok: true, nonce: nonce, bot: bot, link: 'https://t.me/' + bot + '?start=login_' + nonce, app: 'tg://resolve?domain=' + bot + '&start=login_' + nonce });
+    return json({ ok: true, nonce: nonce, code: await loginCode(env, nonce), bot: bot, link: 'https://t.me/' + bot + '?start=login_' + nonce, app: 'tg://resolve?domain=' + bot + '&start=login_' + nonce });
   }
   if (url.pathname === '/auth/poll') {
     const nonce = String(body.nonce || '');
@@ -4709,18 +4747,42 @@ async function handleAuth(req, env, url) {
 
 async function webhookSecret(env) { return hex(await hmac(new TextEncoder().encode(String(env.SYNC_KEY || '')), 'tg-webhook')).slice(0, 48); }
 
+const LOGIN_OLD = 'Посилання для входу застаріло. Натисни «Увійти через Telegram» у застосунку ще раз.';
+// відповідь на «Це ти входиш?»: правильне число — вхід підтверджено; інше число або «Це не я» — посилання більше не діє
+async function handleLoginAnswer(env, q) {
+  const k = /^lg:([a-f0-9]{40}):(\d\d|no)$/.exec(String(q.data || ''));
+  const chat = q.message && q.message.chat;
+  if (!k || !chat || chat.type !== 'private' || !q.from || q.from.is_bot || chat.id !== q.from.id) return new Response('ok');
+  const live = 'nonce = ? AND used = 0 AND user_json IS NULL AND created > ?', since = Date.now() - LOGIN_TTL;
+  const good = k[2] !== 'no' && Number(k[2]) === await loginCode(env, k[1]);
+  const u = { id: q.from.id, first_name: q.from.first_name || '', last_name: q.from.last_name || '', username: q.from.username || '' };
+  const r = good ? await env.DB.prepare('UPDATE auth_login SET user_json = ? WHERE ' + live).bind(JSON.stringify(u), k[1], since).run()
+    : await env.DB.prepare('UPDATE auth_login SET used = 1 WHERE ' + live).bind(k[1], since).run();
+  const hit = r.meta && r.meta.changes > 0;
+  const text = !hit ? LOGIN_OLD : good ? '✅ <b>Вхід у MyYL підтверджено.</b>\nПовернись у застосунок — він відкриється сам.'
+    : k[2] === 'no' ? '🚫 <b>Вхід скасовано.</b> Ніхто не зайшов від твого імені.' : 'Число не збіглося, тому вхід скасовано. Якщо це ти, почни вхід у застосунку ще раз.';
+  await tg(env, 'answerCallbackQuery', { callback_query_id: q.id });
+  await tg(env, 'editMessageText', { chat_id: chat.id, message_id: q.message.message_id, parse_mode: 'HTML', text: text });
+  return new Response('ok');
+}
+
 async function handleTelegram(req, env, ctx) {
   if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await webhookSecret(env)) return new Response('forbidden', { status: 403 });
   const upd = await req.json().catch(() => ({}));
+  if (upd.callback_query) return await handleLoginAnswer(env, upd.callback_query);
   const m = upd.message;
   if (!m || !m.chat || m.chat.type !== 'private' || !m.from || m.from.is_bot) return new Response('ok');
   const text = (m.text || '').trim();
   const loginM = /^\/start\s+login_([A-Za-z0-9]{20,64})$/.exec(text);
   if (loginM) {
-    const u = { id: m.from.id, first_name: m.from.first_name || '', last_name: m.from.last_name || '', username: m.from.username || '' };
-    const r = await env.DB.prepare('UPDATE auth_login SET user_json = ? WHERE nonce = ? AND used = 0 AND user_json IS NULL AND created > ?').bind(JSON.stringify(u), loginM[1], Date.now() - LOGIN_TTL).run();
-    const okLogin = r.meta && r.meta.changes > 0;
-    await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', text: okLogin ? '✅ <b>Вхід у MyYL підтверджено.</b>\nПовернись у застосунок — він відкриється сам.' : 'Посилання для входу застаріло. Натисни «Увійти через Telegram» у застосунку ще раз.' });
+    const row = await env.DB.prepare('SELECT 1 AS x FROM auth_login WHERE nonce = ? AND used = 0 AND user_json IS NULL AND created > ?').bind(loginM[1], Date.now() - LOGIN_TTL).first();
+    if (!row) { await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML', text: LOGIN_OLD }); return new Response('ok'); }
+    const code = await loginCode(env, loginM[1]), opts = [code];
+    while (opts.length < 3) { const x = 10 + (crypto.getRandomValues(new Uint8Array(1))[0] % 90); if (opts.indexOf(x) < 0) opts.push(x); }
+    opts.sort((a, b) => a - b);
+    await tg(env, 'sendMessage', { chat_id: m.chat.id, parse_mode: 'HTML',
+      text: '🔐 <b>Це ти зараз входиш у MyYL у браузері?</b>\n\nНатисни число, яке бачиш на своєму екрані входу.\n\nЯкщо це посилання тобі хтось надіслав, натисни «Це не я»: інакше ця людина зайде в MyYL від твого імені. Числа немає на екрані? Онови сторінку й почни вхід знову.',
+      reply_markup: { inline_keyboard: [opts.map((x) => ({ text: String(x), callback_data: 'lg:' + loginM[1] + ':' + x })), [{ text: '🚫 Це не я', callback_data: 'lg:' + loginM[1] + ':no' }]] } });
     return new Response('ok');
   }
   const S2 = new Store(env, ctx);
@@ -5027,7 +5089,7 @@ async function handleAdmin(req, env, ctx, url) {
   if (action === 'setup') {
     const origin = url.origin;
     const me = await tg(env, 'getMe', {});
-    const hook = await tg(env, 'setWebhook', { url: origin + '/tg', secret_token: await webhookSecret(env), allowed_updates: ['message'], drop_pending_updates: false });
+    const hook = await tg(env, 'setWebhook', { url: origin + '/tg', secret_token: await webhookSecret(env), allowed_updates: ['message', 'callback_query'], drop_pending_updates: false });
     await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Відкрити', web_app: { url: env.APP_URL } } });
     await tg(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Відкрити застосунок' }, { command: 'app', description: 'Встановити MyYL на телефон' }] });
     if (me.ok) await db.batch([db.prepare("INSERT INTO settings (key, value) VALUES ('BOT_USERNAME', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(me.result.username), db.prepare("UPDATE meta SET v = v + 1 WHERE k = 'ver'")]);
