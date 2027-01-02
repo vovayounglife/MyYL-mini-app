@@ -3187,8 +3187,8 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     h += `<div class="pills" role="tablist"><button type="button" role="tab" class="pill ${!S.reqOthers ? 'on' : ''}" data-a="reqTab" data-v="0">Чекають на мене · ${main.length}</button><button type="button" role="tab" class="pill ${S.reqOthers ? 'on' : ''}" data-a="reqTab" data-v="1">Інші · ${other.length}</button></div>`;
     const card = (p) => `<div class="card col"><div class="row">${avaHtml(p.tgId, p.name)}
       <div class="grow"><div class="b">${esc(p.name)}</div><div class="small muted">${p.username ? '@' + esc(p.username) : ''}${p.phone ? ' · ' + esc(p.phone) : ''}</div></div></div>
-      <div class="col" style="gap:4px">${p.roles.map((r) => `<label class="check" style="border:0;border-radius:16px;background:var(--in);min-height:50px;padding:0 12px"><input type="checkbox" data-ch="reqToggle" data-id="${esc(r.id)}"${S.reqSel[r.id] ? ' checked' : ''}>
-        <span class="grow"><span class="b">${esc(r.label)}</span> <span class="small muted">· ${esc(r.unitName)}${r.unitPath ? ' (ерія ' + esc(r.unitPath) + ')' : ''}</span>${(r.proposed || []).length ? `<span class="xs" style="display:block;color:var(--accent-text);font-weight:700">${ico.spark} Пропонує: ${esc(r.proposed.join(', '))} — створиться, якщо підтвердиш</span>` : ''}</span>${(me().editRoles || []).length ? `<button type="button" class="btn ghost sm" style="min-height:32px;padding:0 10px" data-a="reqEdit" data-id="${esc(r.id)}">Змінити</button>` : ''}</label>${S.reqEdit && S.reqEdit.id === r.id ? reqEditForm() : ''}${r.titled ? `<label class="f" style="padding:0 4px 6px"><span>Назва ролі — можна виправити перед підтвердженням</span><input class="in" type="text" maxlength="60" data-bind="reqTitle.${esc(r.id)}" value="${esc(S.reqTitle[r.id] != null ? S.reqTitle[r.id] : r.title)}"></label>` : ''}`).join('')}</div>
+      <div class="col" style="gap:4px">${p.roles.map((r) => `<label class="check" style="border:0;border-radius:16px;background:var(--in);min-height:50px;padding:8px 12px"><input type="checkbox" data-ch="reqToggle" data-id="${esc(r.id)}"${S.reqSel[r.id] ? ' checked' : ''}>
+        <span class="grow"><span class="b">${esc(r.label)}</span> <span class="small muted">· ${esc(r.unitName)}${r.unitPath ? ' (ерія ' + esc(r.unitPath) + ')' : ''}</span>${(r.proposed || []).length ? `<span class="xs" style="display:block;color:var(--accent-text);font-weight:700">${ico.spark} Пропонує: ${esc(r.proposed.join(', '))} — створиться, якщо підтвердиш</span>` : ''}${r.claimName ? `<span class="xs" style="display:block;color:var(--accent-text);font-weight:700">У складі записано: ${esc(r.claimName)}. Перевір, що це ця людина</span>` : ''}</span>${(me().editRoles || []).length ? `<button type="button" class="btn ghost sm" style="min-height:32px;padding:0 10px" data-a="reqEdit" data-id="${esc(r.id)}">Змінити</button>` : ''}</label>${S.reqEdit && S.reqEdit.id === r.id ? reqEditForm() : ''}${r.titled ? `<label class="f" style="padding:0 4px 6px"><span>Назва ролі — можна виправити перед підтвердженням</span><input class="in" type="text" maxlength="60" data-bind="reqTitle.${esc(r.id)}" value="${esc(S.reqTitle[r.id] != null ? S.reqTitle[r.id] : r.title)}"></label>` : ''}`).join('')}</div>
       <div class="row"><button type="button" class="btn sec2 sm" data-a="reqDecide" data-tg="${esc(p.tgId)}" data-ok="0">Відхилити</button>
       <button type="button" class="btn sm grow" data-a="reqDecide" data-tg="${esc(p.tgId)}" data-ok="1">Підтвердити вибрані</button></div></div>`;
     if (!S.reqOthers) {
@@ -3301,7 +3301,7 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       <label class="toggle-row card" style="padding:12px 16px"><span><span class="b" style="display:block">Я працюю в національному офісі</span><span class="small muted">Регіон можна не обирати, якщо не служиш ще й у команді</span></span><input type="checkbox" data-ch="regOffice"${r.office ? ' checked' : ''}></label>
       ${whereFields(r, 'reg')}<button type="button" class="btn" data-a="regNext">Далі</button>`;
     if (r.step === 3 && (r.claims || []).length) {
-      h += `<div class="card col" style="gap:6px"><h2>Ти вже є в складі «${esc(teamName(r.teamId))}»?</h2><div class="small muted">Капітан уже додав людей у команду. Обери себе — роль запрацює одразу, без підтвердження.</div>
+      h += `<div class="card col" style="gap:6px"><h2>Ти вже є в складі «${esc(teamName(r.teamId))}»?</h2><div class="small muted">Капітан уже додав людей у команду. Обери себе — роль запрацює, щойно її підтвердить керівник.</div>
         ${r.claims.map((x) => `<label class="check" style="padding:0"><input type="radio" name="regClaim" data-ch="regClaim" data-id="${esc(x.id)}"${r.claim === x.id ? ' checked' : ''}><span class="grow"><b>${esc(x.name)}</b> <span class="small muted">· ${esc(x.roles.join(', '))}</span></span></label>`).join('')}
         <label class="check" style="padding:0"><input type="radio" name="regClaim" data-ch="regClaim" data-id=""${!r.claim ? ' checked' : ''}><span class="grow">Ні, мене тут немає</span></label></div>`;
     }
@@ -5679,7 +5679,8 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
 
   // вхід поза Telegram: питаємо обидві адреси сервера одночасно, береться перша, що відповіла; кілька спроб
   async function authCall(p, body) {
-    const hosts = [API_URL].concat(API_HOSTS.filter((h) => h !== API_URL));
+    // вхід видається один раз: два однакові «poll» заважали б один одному, тож питаємо лише адресу, що вже відповіла на «start»
+    const hosts = p === 'poll' ? [API_URL] : [API_URL].concat(API_HOSTS.filter((h) => h !== API_URL));
     const one = (h) => Promise.race([
       fetch(h.replace(/\/+$/, '') + '/auth/' + p, { method: 'POST', body: JSON.stringify(body || {}), cache: 'no-store' }).then((r) => r.json()).then((j) => ({ h: h, j: j })),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 15000)),
@@ -5707,13 +5708,15 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
       <img src="icons/icon-192.png?v=6" alt="" class="login-logo" width="88" height="88">
       <h1 style="font-size:28px;margin:0">MyYL</h1><div class="muted">Young Life Україна</div>
       ${msg ? `<div class="note small">${esc(msg)}</div>` : ''}
-      ${L ? `<div class="card col" style="gap:10px;text-align:center"><div class="spin" style="margin:0 auto"></div>
-          <div class="b">Чекаю підтвердження в Telegram…</div>
-          <div class="small muted">У чаті з ботом натисни <b>«Старт»</b> (або «Запустити»), а потім повернись сюди.</div>
-          <a class="btn sec2 sm" href="${esc(L.link)}" target="_blank" rel="noopener">Не відкрився Telegram? Натисни тут</a>
+      ${L ? `<div class="card col" style="gap:10px;text-align:center">
+          <div class="b">Запамʼятай число</div>
+          <div style="font-size:56px;line-height:1;font-weight:500">${esc(L.code)}</div>
+          <div class="small muted">У чаті з ботом натисни <b>«Старт»</b>, потім це число, і повертайся сюди.</div>
+          <a class="btn" style="text-decoration:none" href="${esc(L.link)}" target="_blank" rel="noopener">${icon('tg', 20)} Відкрити Telegram</a>
+          <div class="row small muted" style="justify-content:center;gap:8px"><div class="spin"></div>Чекаю підтвердження…</div>
           <button type="button" class="link-btn" data-a="loginCancel">Скасувати</button></div>`
         : `<button type="button" class="btn" data-a="loginStart"${S.loginBusy ? ' disabled' : ''}>${S.loginBusy ? 'Зʼєднуюсь із сервером…' : icon('tg', 20) + ' Увійти через Telegram'}</button>
-          <div class="small muted" style="text-align:center">Відкриється наш бот у Telegram — підтвердь вхід одним натисканням. Пароль не потрібен.</div>`}
+          <div class="small muted" style="text-align:center">Відкриється наш бот у Telegram — обери там число, яке побачиш тут. Пароль не потрібен.</div>`}
       ${!IS_INSTALLED ? `<div class="xs muted" style="text-align:center;margin-top:8px">Порада: додай MyYL на головний екран — ${IS_IOS ? 'Safari → «Поділитися» → «На початковий екран»' : 'меню браузера → «Встановити застосунок»'}.</div>` : ''}
     </div></main>`;
   }
@@ -5723,10 +5726,9 @@ const DIRS = ['YoungLife', 'WyldLife', 'College', 'Capernaum', 'YoungMoms'];
     try { r = await authCall('start', {}); } catch (e) { S.loginBusy = false; return renderLogin('Не вдалося зʼєднатися з сервером. Перевір інтернет (або вимкни VPN / «Допомога Wi‑Fi») і спробуй ще раз.'); }
     S.loginBusy = false;
     if (!r || !r.ok) return renderLogin('Не вдалося почати вхід. Спробуй ще раз.');
-    S.login = { nonce: r.nonce, link: r.link, until: Date.now() + 10 * 60 * 1000 };
+    S.login = { nonce: r.nonce, link: r.link, code: r.code, until: Date.now() + 10 * 60 * 1000 };
     renderLogin();
-    // відкриваємо Telegram: спершу застосунок, а посилання — запасний варіант на екрані
-    try { window.location.href = r.app; } catch (e) { /* ок */ }
+    // Telegram відкриває сама людина: спершу має побачити число, яке перепитає бот
     pollLogin();
   }
   async function pollLogin() {
